@@ -10,7 +10,7 @@
     "prebuild": "node scripts/copiar-recursos-pdfjs.mjs",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --port 8351",
-    "start": "node server/app.ts",
+    "start": "node server/arranque.mjs",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

@@ -16,8 +16,9 @@ import { CorreoConsola, crearApiCuentas, type Correo } from './cuentas.ts';
 import { CorreoSmtp, configSmtpDesdeEntorno } from './correo-smtp.ts';
 
 const env = process.env;
-const PORT = Number(env.PORT) || 8353;
-const ORIGEN = (env.ORIGEN?.trim() || `http://localhost:${PORT}`).replace(/\/+$/, '');
+// Hostinger puede dar un número de puerto o la ruta de un «socket»; las dos valen para listen().
+const PORT: number | string = env.PORT && !/^\d+$/.test(env.PORT) ? env.PORT : Number(env.PORT) || 8353;
+const ORIGEN = (env.ORIGEN?.trim() || `http://localhost:${typeof PORT === 'number' ? PORT : 8353}`).replace(/\/+$/, '');
 const LOCAL = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(ORIGEN);
 const DIST = join(import.meta.dirname, '..', 'dist');
 const MAX_CUERPO = 64_000;
@@ -128,7 +129,7 @@ async function enviar(r: Response, res: ServerResponse) {
   res.end(cuerpo);
 }
 
-async function arrancar() {
+export async function arrancar() {
   let almacen: Almacen;
   const cfgDb = configMysqlDesdeEntorno(env);
   if (cfgDb) {
@@ -181,11 +182,4 @@ async function arrancar() {
     }
   });
   servidor.listen(PORT, () => console.log(`[lector] Escuchando en ${ORIGEN} (puerto ${PORT})`));
-}
-
-if (process.argv[1] && import.meta.filename === normalize(process.argv[1])) {
-  arrancar().catch((e) => {
-    console.error('[lector] No ha podido arrancar:', e);
-    process.exit(1);
-  });
 }
