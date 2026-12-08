@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Lector</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2308372b'/%3E%3Cpath d='M10 8h9l4 4v12H10z' fill='none' stroke='%23c6f0dc' stroke-width='2'/%3E%3C/svg%3E" />
+    <script>
+      // Aplica el tema guardado antes de pintar para evitar un destello.
+      try {
+        var t = localStorage.getItem('lector-pdf:theme');
+        if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <div class="solo-escritorio">
+      <strong>Lector es para ordenador</strong>
+      <span>Ábrelo en una pantalla de al menos 760 px de ancho.</span>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
