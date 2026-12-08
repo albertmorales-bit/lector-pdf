@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { chapterKey, chapterList, chapterRange } from '../src/lib/ask';
 import { toMarkdown } from '../src/lib/annotations';
 import { wordBounds } from '../src/lib/textSelection';
-import { base64ToBlob, blobToBase64, buildBackup, parseBackup } from '../src/lib/backup';
+import { base64ToBlob, blobToBase64, buildBackup, librosQueCaben, parseBackup } from '../src/lib/backup';
 import type { OutlineEntry } from '../src/lib/pdf';
 
 const entry = (title: string, page: number | null, children: OutlineEntry[] = []): OutlineEntry => ({ title, page, fraction: 0, children });
@@ -119,5 +119,43 @@ describe('copia de seguridad', () => {
     const b64 = await blobToBase64(new Blob([bytes]));
     const back = new Uint8Array(await base64ToBlob(b64, 'application/pdf').arrayBuffer());
     expect(back).toEqual(bytes);
+  });
+});
+
+describe('restaurar una copia con límite de libros (plan Gratis)', () => {
+  const nada = new Set<string>();
+
+  it('sin límite entran todos', () => {
+    const r = librosQueCaben(['a', 'b', 'c', 'd', 'e'], nada, 10, null);
+    expect([...r.entran]).toEqual(['a', 'b', 'c', 'd', 'e']);
+    expect(r.fuera).toEqual([]);
+  });
+
+  it('biblioteca vacía y copia con 5 libros: entran los 3 primeros', () => {
+    const r = librosQueCaben(['a', 'b', 'c', 'd', 'e'], nada, 0, 3);
+    expect([...r.entran]).toEqual(['a', 'b', 'c']);
+    expect(r.fuera).toEqual(['d', 'e']);
+  });
+
+  it('los que ya están en el navegador entran siempre y no ocupan hueco nuevo', () => {
+    const r = librosQueCaben(['a', 'x', 'b', 'c'], new Set(['a', 'b']), 2, 3);
+    expect([...r.entran].sort()).toEqual(['a', 'b', 'x']);
+    expect(r.fuera).toEqual(['c']);
+  });
+
+  it('biblioteca ya llena (o por encima): ningún libro nuevo entra', () => {
+    expect(librosQueCaben(['n'], new Set(['a', 'b', 'c']), 3, 3).fuera).toEqual(['n']);
+    expect(librosQueCaben(['a', 'n'], new Set(['a', 'b', 'c', 'd']), 4, 3)).toEqual({ entran: new Set(['a']), fuera: ['n'] });
+  });
+
+  it('el mismo libro repetido en la copia cuenta una vez', () => {
+    const r = librosQueCaben(['a', 'a', 'b', 'b', 'c'], nada, 0, 2);
+    expect([...r.entran]).toEqual(['a', 'b']);
+    expect(r.fuera).toEqual(['c']);
+  });
+
+  it('datos raros: un límite no válido no deja entrar libros nuevos, y un total raro cuenta como 0', () => {
+    for (const max of [NaN, -1, Infinity]) expect(librosQueCaben(['n'], nada, 0, max).entran.size).toBe(0);
+    expect(librosQueCaben(['a', 'b'], nada, NaN, 1).entran.size).toBe(1);
   });
 });

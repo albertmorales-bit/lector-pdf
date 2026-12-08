@@ -5,7 +5,7 @@ import type { ReadingPosition } from './layout';
 import type { ZoomMode } from './zoom';
 import type { Highlight, StickyNote } from './annotations';
 import type { VocabEntry } from './vocab';
-import { base64ToBlob, blobToBase64, buildBackup, type Backup, type BackupData, type BackupFile } from './backup';
+import { base64ToBlob, blobToBase64, buildBackup, librosQueCaben, type Backup, type BackupData, type BackupFile } from './backup';
 
 export interface BookRecord {
   /** Huella SHA-256 del archivo: el mismo PDF siempre tiene el mismo id. */
@@ -203,6 +203,8 @@ export async function exportAll(includeFiles: boolean): Promise<Backup> {
 export interface ImportResult {
   books: number;
   booksWithoutFile: number;
+  /** Libros que no han entrado por el límite de libros del plan (sus anotaciones sí se guardan). */
+  booksOverLimit: number;
   highlights: number;
   notes: number;
   notebooks: number;
@@ -213,16 +215,29 @@ export interface ImportResult {
  * Añade o actualiza lo de la copia; no borra nada de lo que ya hay.
  * Un libro sin su PDF (ni en la copia ni en el navegador) no se añade a la biblioteca,
  * pero sus anotaciones sí se guardan: al volver a abrir ese mismo PDF, aparecen.
+ * Con maxLibros (plan Gratis de la web), los libros nuevos solo entran hasta ese número;
+ * los que no caben se cuentan aparte y sus anotaciones también se guardan.
  */
-export async function importAll(data: BackupData): Promise<ImportResult> {
-  const res: ImportResult = { books: 0, booksWithoutFile: 0, highlights: 0, notes: 0, notebooks: 0, vocab: 0 };
+export async function importAll(data: BackupData, maxLibros: number | null = null): Promise<ImportResult> {
+  const res: ImportResult = { books: 0, booksWithoutFile: 0, booksOverLimit: 0, highlights: 0, notes: 0, notebooks: 0, vocab: 0 };
   const fileById = new Map(data.files.map((f) => [f.id, f]));
   await db.transaction('rw', [db.books, db.files, db.highlights, db.notes, db.notebooks, db.chapterNotebooks, db.vocab], async () => {
+    // Solo los libros que se podrían añadir (con su PDF aquí o en la copia) compiten por el hueco.
+    const conPdf: string[] = [];
+    for (const b of data.books) {
+      if ((await db.files.get(b.id)) || fileById.has(b.id)) conPdf.push(b.id);
+    }
+    const yaEstan = new Set((await db.books.toArray()).map((b) => b.id));
+    const { entran } = librosQueCaben(conPdf, yaEstan, yaEstan.size, maxLibros);
     for (const b of data.books) {
       const haveFile = Boolean(await db.files.get(b.id));
       const f = fileById.get(b.id);
       if (!haveFile && !f) {
         res.booksWithoutFile++;
+        continue;
+      }
+      if (!entran.has(b.id)) {
+        res.booksOverLimit++;
         continue;
       }
       if (!haveFile && f) await db.files.put({ id: b.id, data: base64ToBlob(f.data, f.type) });

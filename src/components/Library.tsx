@@ -39,7 +39,7 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
   const restoreInput = useRef<HTMLInputElement>(null);
   const [withFiles, setWithFiles] = useState(true);
   const [backupBusy, setBackupBusy] = useState(false);
-  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [backupMsg, setBackupMsg] = useState<{ ok: boolean; text: string; planes?: boolean } | null>(null);
 
   const refresh = () =>
     listBooks()
@@ -104,13 +104,17 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
         setBackupMsg({ ok: false, text: parsed.error });
         return;
       }
-      const r = await importAll(parsed.data);
+      // En el plan Gratis de la web, la copia tampoco puede pasar del límite de libros.
+      const max = WEB_MODE ? await limiteDeLibros() : null;
+      const r = await importAll(parsed.data, max);
       const parts = [`${r.books} libro${r.books === 1 ? '' : 's'}`, `${r.highlights} subrayados`, `${r.notes} notas`, `${r.notebooks} cuadernos`, `${r.vocab} palabras`];
       let text = `Copia restaurada: ${parts.join(', ')}.`;
       if (r.booksWithoutFile)
         text += ` ${r.booksWithoutFile} libro${r.booksWithoutFile === 1 ? '' : 's'} no venía${r.booksWithoutFile === 1 ? '' : 'n'} con su PDF: ábrelo${r.booksWithoutFile === 1 ? '' : 's'} de nuevo y aparecerán tus anotaciones.`;
+      if (r.booksOverLimit)
+        text += ` ${r.booksOverLimit} libro${r.booksOverLimit === 1 ? '' : 's'} no ha${r.booksOverLimit === 1 ? '' : 'n'} entrado porque en el plan Gratis caben ${max ?? 0}; sus notas y subrayados sí están guardados y aparecerán si lo${r.booksOverLimit === 1 ? '' : 's'} vuelves a abrir cuando tengas hueco o con Plus.`;
       if (parsed.skipped) text += ` Se han saltado ${parsed.skipped} elementos dañados.`;
-      setBackupMsg({ ok: true, text });
+      setBackupMsg({ ok: true, text, planes: r.booksOverLimit > 0 });
       refresh();
     } catch {
       setBackupMsg({ ok: false, text: 'No se ha podido restaurar la copia (puede que falte espacio en el navegador).' });
@@ -235,6 +239,12 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
         {backupMsg && (
           <p className={backupMsg.ok ? 'lib-backup-ok' : 'notice'} role={backupMsg.ok ? 'status' : 'alert'}>
             {backupMsg.text}
+            {backupMsg.planes && (
+              <>
+                {' '}
+                <a href="#/precios">Ver planes</a>
+              </>
+            )}
           </p>
         )}
       </section>

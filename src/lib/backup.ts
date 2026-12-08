@@ -195,6 +195,27 @@ export async function blobToBase64(blob: Blob): Promise<string> {
   return btoa(bin);
 }
 
+/**
+ * Qué libros de una copia caben en la biblioteca con un límite de libros (plan Gratis de la web).
+ * Los que ya están en el navegador siempre entran (no ocupan sitio nuevo); los nuevos, por orden,
+ * mientras quede hueco. max = null: sin límite. Un dato raro en el límite no deja entrar ninguno nuevo.
+ */
+export function librosQueCaben(ids: string[], yaEstan: ReadonlySet<string>, totalActual: number, max: number | null): { entran: Set<string>; fuera: string[] } {
+  const entran = new Set<string>();
+  const fuera: string[] = [];
+  const tope = max === null ? Infinity : Number.isFinite(max) && max >= 0 ? Math.floor(max) : 0;
+  let total = Number.isFinite(totalActual) && totalActual > 0 ? Math.floor(totalActual) : 0;
+  for (const id of ids) {
+    if (entran.has(id)) continue;
+    if (yaEstan.has(id)) entran.add(id);
+    else if (total < tope) {
+      entran.add(id);
+      total++;
+    } else if (!fuera.includes(id)) fuera.push(id);
+  }
+  return { entran, fuera };
+}
+
 export function base64ToBlob(b64: string, type: string): Blob {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
