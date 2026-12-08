@@ -1,0 +1,244 @@
+// Planes, límites y reglas de uso: ÚNICO sitio donde se definen.
+// Lo usan la página (para avisar a tiempo) y el servidor (que es quien decide de verdad).
+// Sin dependencias de Node ni del navegador, como comun.ts.
+//
+// OJO: las cifras de LÍMITES y TOPES son PROVISIONALES (fase 1, 08-12-2026) y los precios están
+// vacíos a propósito: los decide Albert. Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
+
+import type { AskMode } from './comun.ts';
+
+// ---------- Definición ----------
+
+export type PlanId = 'gratis' | 'plus' | 'pro';
+
+/** Acciones que cuestan dinero (las paga el servicio) y por eso se cuentan. */
+export type Accion = 'preguntar-rapida' | 'preguntar-fondo' | 'traducir';
+
+export interface Plan {
+  id: PlanId;
+  nombre: string;
+  /** Precio al mes en céntimos de euro con IVA. null = sin decidir (no se puede vender). */
+  precioMesCent: number | null;
+  /** Veces al mes que se puede hacer cada acción. 0 = no incluida en el plan. */
+  limites: Record<Accion, number>;
+  /** Tope interno de gasto en IA al mes por persona, en dólares (lo que cobra el proveedor).
+   * Salvavidas por si alguien manda siempre textos enormes; debe quedar por debajo del precio. */
+  topeCosteUSD: number;
+}
+
+export const PLANES: Record<PlanId, Plan> = {
+  gratis: {
+    id: 'gratis',
+    nombre: 'Gratis',
+    precioMesCent: 0,
+    // Unas pocas preguntas de Claude para que se note la diferencia; Gemini con clave propia, sin límite.
+    limites: { 'preguntar-rapida': 10, 'preguntar-fondo': 0, traducir: 50 },
+    topeCosteUSD: 0.25,
+  },
+  plus: {
+    id: 'plus',
+    nombre: 'Plus',
+    precioMesCent: null,
+    limites: { 'preguntar-rapida': 300, 'preguntar-fondo': 30, traducir: 2000 },
+    topeCosteUSD: 3,
+  },
+  pro: {
+    id: 'pro',
+    nombre: 'Pro',
+    precioMesCent: null,
+    limites: { 'preguntar-rapida': 1500, 'preguntar-fondo': 200, traducir: 10000 },
+    topeCosteUSD: 12,
+  },
+};
+
+/** Orden de menor a mayor: sirve para proponer «el siguiente plan». */
+export const ORDEN_PLANES: readonly PlanId[] = ['gratis', 'plus', 'pro'];
+
+/** Días que se mantiene el plan de pago si falla un cobro o se retrasa el aviso de Stripe. */
+export const DIAS_GRACIA = 3;
+
+export const NOMBRE_ACCION: Record<Accion, string> = {
+  'preguntar-rapida': 'preguntas rápidas',
+  'preguntar-fondo': 'preguntas a fondo',
+  traducir: 'traducciones',
+};
+
+/** Qué acción contada corresponde a cada modo del asistente. El modo «gratis» (Gemini con la
+ * clave de cada persona) no cuesta nada al servicio y no se cuenta. */
+export function accionDePregunta(mode: AskMode): Accion | null {
+  if (mode === 'rapida') return 'preguntar-rapida';
+  if (mode === 'fondo') return 'preguntar-fondo';
+  return null;
+}
+
+// ---------- Suscripción → plan que vale ahora ----------
+
+/** Estados de suscripción tal como los da Stripe. */
+export type EstadoStripe =
+  | 'active'
+  | 'trialing'
+  | 'past_due'
+  | 'canceled'
+  | 'unpaid'
+  | 'incomplete'
+  | 'incomplete_expired'
+  | 'paused';
+
+export interface Suscripcion {
+  plan: PlanId;
+  estado: EstadoStripe;
+  /** Inicio y fin del periodo pagado (ISO). */
+  periodoInicio: string;
+  periodoFin: string;
+}
+
+const DIA_MS = 86_400_000;
+
+function fecha(iso: string): number {
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : NaN;
+}
+
+/** El plan que vale en este momento. Ante cualquier dato raro, «gratis» (nunca regala un plan de pago). */
+export function planEfectivo(sub: Suscripcion | null | undefined, ahora: Date): PlanId {
+  if (!sub || !(sub.plan in PLANES) || sub.plan === 'gratis') return 'gratis';
+  const fin = fecha(sub.periodoFin);
+  if (!Number.isFinite(fin)) return 'gratis';
+  const t = ahora.getTime();
+  switch (sub.estado) {
+    case 'active':
+    case 'trialing':
+    case 'past_due':
+      // Margen por si el cobro falla o el aviso de renovación llega tarde.
+      return t < fin + DIAS_GRACIA * DIA_MS ? sub.plan : 'gratis';
+    default:
+      return 'gratis';
+  }
+}
+
+// ---------- Periodo en el que se cuenta el uso ----------
+
+export interface Periodo {
+  inicio: Date;
+  fin: Date;
+}
+
+/** Plan gratis: mes natural (en UTC). Planes de pago: el periodo que se ha pagado. */
+export function periodoDeUso(sub: Suscripcion | null | undefined, ahora: Date): Periodo {
+  if (sub && planEfectivo(sub, ahora) !== 'gratis') {
+    const inicio = fecha(sub.periodoInicio);
+    const fin = fecha(sub.periodoFin);
+    // Dentro del periodo pagado, o en los días de gracia (se sigue contando en el mismo).
+    if (Number.isFinite(inicio) && Number.isFinite(fin) && inicio < fin && ahora.getTime() >= inicio) {
+      return { inicio: new Date(inicio), fin: new Date(fin) };
+    }
+  }
+  const y = ahora.getUTCFullYear();
+  const m = ahora.getUTCMonth();
+  return { inicio: new Date(Date.UTC(y, m, 1)), fin: new Date(Date.UTC(y, m + 1, 1)) };
+}
+
+// ---------- ¿Se puede hacer? ----------
+
+export interface UsoDelPeriodo {
+  /** Veces que ya se ha hecho cada acción en este periodo (incluidas las que están en curso). */
+  veces: Partial<Record<Accion, number>>;
+  /** Lo que ha costado la IA a esta persona en este periodo, en dólares. */
+  costeUSD: number;
+}
+
+export type MotivoBloqueo = 'no-incluido' | 'cupo-agotado' | 'tope-coste' | 'tope-global' | 'datos-no-validos';
+
+export type Resultado =
+  | { ok: true; quedan: number }
+  | {
+      ok: false;
+      motivo: MotivoBloqueo;
+      accion: Accion;
+      plan: PlanId;
+      limite: number;
+      usado: number;
+      /** Cuándo se vuelve a tener cupo (ISO). */
+      renuevaEl: string;
+      /** El plan más barato que lo permitiría; null si pasar de plan no lo arregla. */
+      mejora: PlanId | null;
+    };
+
+export interface Comprobacion {
+  plan: PlanId;
+  accion: Accion;
+  uso: UsoDelPeriodo;
+  periodo: Periodo;
+  /** Gasto de todo el servicio este mes y tope global (dólares). Si el tope se pasa, se para la IA de pago. */
+  gastoGlobalUSD?: number;
+  topeGlobalUSD?: number;
+}
+
+const valido = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0;
+
+/** El plan más barato, por encima del actual, que incluye la acción con más cupo. */
+export function planSugerido(actual: PlanId, accion: Accion): PlanId | null {
+  const desde = ORDEN_PLANES.indexOf(actual);
+  const limiteActual = PLANES[actual]?.limites[accion] ?? 0;
+  for (const id of ORDEN_PLANES.slice(desde + 1)) {
+    if (PLANES[id].limites[accion] > limiteActual) return id;
+  }
+  return null;
+}
+
+/** Decide si la acción se puede hacer. El servidor la llama SIEMPRE antes de gastar;
+ * la página puede llamarla para avisar antes, pero su respuesta no manda. */
+export function comprobarUso(c: Comprobacion): Resultado {
+  const plan = PLANES[c.plan] ? c.plan : 'gratis';
+  const limite = PLANES[plan].limites[c.accion] ?? 0;
+  const usadoRaw = c.uso?.veces?.[c.accion] ?? 0;
+  const base = { accion: c.accion, plan, limite, renuevaEl: c.periodo.fin.toISOString() };
+
+  // Datos raros (negativos, NaN…): mejor no dejar pasar que gastar sin control.
+  if (!valido(usadoRaw) || !valido(c.uso?.costeUSD)) {
+    return { ok: false, motivo: 'datos-no-validos', usado: 0, mejora: null, ...base };
+  }
+  const usado = Math.floor(usadoRaw);
+
+  if (c.topeGlobalUSD !== undefined) {
+    if (!valido(c.topeGlobalUSD) || !valido(c.gastoGlobalUSD) || c.gastoGlobalUSD >= c.topeGlobalUSD) {
+      return { ok: false, motivo: 'tope-global', usado, mejora: null, ...base };
+    }
+  }
+  if (limite <= 0) {
+    return { ok: false, motivo: 'no-incluido', usado, mejora: planSugerido(plan, c.accion), ...base };
+  }
+  if (usado >= limite) {
+    return { ok: false, motivo: 'cupo-agotado', usado, mejora: planSugerido(plan, c.accion), ...base };
+  }
+  if (c.uso.costeUSD >= PLANES[plan].topeCosteUSD) {
+    return { ok: false, motivo: 'tope-coste', usado, mejora: planSugerido(plan, c.accion), ...base };
+  }
+  return { ok: true, quedan: limite - usado };
+}
+
+// ---------- Textos para la persona ----------
+
+function fechaCorta(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+/** Mensaje claro para cuando algo no se puede hacer. */
+export function mensajeBloqueo(r: Extract<Resultado, { ok: false }>): string {
+  const que = NOMBRE_ACCION[r.accion];
+  const mejora = r.mejora ? ` Con el plan ${PLANES[r.mejora].nombre} tienes ${PLANES[r.mejora].limites[r.accion]} al mes.` : '';
+  const cuando = fechaCorta(r.renuevaEl);
+  switch (r.motivo) {
+    case 'no-incluido':
+      return `Las ${que} no entran en el plan ${PLANES[r.plan].nombre}.${mejora}`;
+    case 'cupo-agotado':
+    case 'tope-coste':
+      return `Has usado tus ${que} de este mes${cuando ? `; se renuevan el ${cuando}` : ''}.${mejora}`;
+    case 'tope-global':
+      return 'La IA de pago está en pausa un momento. Mientras tanto puedes usar el modo Gratis con tu clave de Gemini.';
+    default:
+      return 'No hemos podido comprobar tu uso. Prueba de nuevo en un momento.';
+  }
+}

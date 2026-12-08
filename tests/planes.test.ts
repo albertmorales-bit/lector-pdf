@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import {
+  accionDePregunta,
+  comprobarUso,
+  DIAS_GRACIA,
+  mensajeBloqueo,
+  ORDEN_PLANES,
+  periodoDeUso,
+  PLANES,
+  planEfectivo,
+  planSugerido,
+  type Accion,
+  type Comprobacion,
+  type Suscripcion,
+} from '../server/planes';
+
+const ahora = new Date('2026-12-15T10:00:00Z');
+const sub = (over: Partial<Suscripcion> = {}): Suscripcion => ({
+  plan: 'plus',
+  estado: 'active',
+  periodoInicio: '2026-12-01T00:00:00Z',
+  periodoFin: '2027-01-01T00:00:00Z',
+  ...over,
+});
+const mes = { inicio: new Date('2026-12-01T00:00:00Z'), fin: new Date('2027-01-01T00:00:00Z') };
+const comprobar = (over: Partial<Comprobacion> = {}) =>
+  comprobarUso({ plan: 'gratis', accion: 'preguntar-rapida', uso: { veces: {}, costeUSD: 0 }, periodo: mes, ...over });
+
+describe('definición de planes (coherencia)', () => {
+  const acciones: Accion[] = ['preguntar-rapida', 'preguntar-fondo', 'traducir'];
+
+  it('cada plan superior da al menos lo mismo que el anterior', () => {
+    for (let i = 1; i < ORDEN_PLANES.length; i++) {
+      const antes = PLANES[ORDEN_PLANES[i - 1]];
+      const ahoraP = PLANES[ORDEN_PLANES[i]];
+      for (const a of acciones) expect(ahoraP.limites[a]).toBeGreaterThanOrEqual(antes.limites[a]);
+      expect(ahoraP.topeCosteUSD).toBeGreaterThanOrEqual(antes.topeCosteUSD);
+    }
+  });
+
+  it('los límites son enteros no negativos y el gratis es gratis', () => {
+    for (const p of Object.values(PLANES)) {
+      for (const a of acciones) expect(Number.isInteger(p.limites[a]) && p.limites[a] >= 0).toBe(true);
+      expect(p.topeCosteUSD).toBeGreaterThan(0);
+    }
+    expect(PLANES.gratis.precioMesCent).toBe(0);
+  });
+
+  it('si un plan ya tiene precio, el tope de gasto en IA queda por debajo (aprox. 1 $ ≈ 1 €)', () => {
+    for (const p of Object.values(PLANES)) {
+      if (p.precioMesCent) expect(p.topeCosteUSD * 100).toBeLessThan(p.precioMesCent);
+    }
+  });
+
+  it('el modo Gratis (Gemini con clave propia) no se cuenta', () => {
+    expect(accionDePregunta('gratis')).toBeNull();
+    expect(accionDePregunta('rapida')).toBe('preguntar-rapida');
+    expect(accionDePregunta('fondo')).toBe('preguntar-fondo');
+  });
+});
+
+describe('plan que vale ahora', () => {
+  it('sin suscripción → gratis', () => {
+    expect(planEfectivo(null, ahora)).toBe('gratis');
+    expect(planEfectivo(undefined, ahora)).toBe('gratis');
+  });
+
+  it('activa o en prueba → su plan', () => {
+    expect(planEfectivo(sub(), ahora)).toBe('plus');
+    expect(planEfectivo(sub({ estado: 'trialing', plan: 'pro' }), ahora)).toBe('pro');
+  });
+
+  it('cobro fallido: mantiene el plan durante la gracia y luego pasa a gratis', () => {
+    const fin = new Date('2027-01-01T00:00:00Z').getTime();
+    const s = sub({ estado: 'past_due' });
+    expect(planEfectivo(s, new Date(fin + (DIAS_GRACIA * 86_400_000) - 1000))).toBe('plus');
+    expect(planEfectivo(s, new Date(fin + DIAS_GRACIA * 86_400_000))).toBe('gratis');
+  });
+
+  it('si el aviso de renovación no llega, tras la gracia vuelve a gratis', () => {
+    expect(planEfectivo(sub(), new Date('2027-01-10T00:00:00Z'))).toBe('gratis');
+  });
+
+  it('cancelada, impagada, incompleta o pausada → gratis', () => {
+    for (const estado of ['canceled', 'unpaid', 'incomplete', 'incomplete_expired', 'paused'] as const) {
+      expect(planEfectivo(sub({ estado }), ahora)).toBe('gratis');
+    }
+  });
+
+  it('datos raros nunca regalan un plan de pago', () => {
+    expect(planEfectivo(sub({ periodoFin: 'basura' }), ahora)).toBe('gratis');
+    expect(planEfectivo(sub({ plan: 'oro' as never }), ahora)).toBe('gratis');
+    expect(planEfectivo(sub({ estado: 'raro' as never }), ahora)).toBe('gratis');
+  });
+});
+
+describe('periodo en el que se cuenta el uso', () => {
+  it('gratis: mes natural, también en diciembre (cambio de año)', () => {
+    const p = periodoDeUso(null, ahora);
+    expect(p.inicio.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+    expect(p.fin.toISOString()).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('de pago: el periodo pagado, aunque no coincida con el mes', () => {
+    const p = periodoDeUso(sub({ periodoInicio: '2026-12-10T08:00:00Z', periodoFin: '2027-01-10T08:00:00Z' }), ahora);
+    expect(p.inicio.toISOString()).toBe('2026-12-10T08:00:00.000Z');
+    expect(p.fin.toISOString()).toBe('2027-01-10T08:00:00.000Z');
+  });
+
+  it('suscripción vencida: vuelve al mes natural', () => {
+    const p = periodoDeUso(sub({ estado: 'canceled' }), ahora);
+    expect(p.inicio.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+
+  it('periodo con fechas al revés: mes natural', () => {
+    const p = periodoDeUso(sub({ periodoInicio: '2027-01-01T00:00:00Z', periodoFin: '2026-12-01T00:00:00Z' }), ahora);
+    expect(p.inicio.toISOString()).toBe('2026-12-01T00:00:00.000Z');
+  });
+});
+
+describe('comprobar uso', () => {
+  it('deja pasar y dice cuántas quedan', () => {
+    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 3 }, costeUSD: 0.01 } })).toEqual({ ok: true, quedan: 7 });
+  });
+
+  it('en el límite justo, bloquea (la última permitida es la 10.ª)', () => {
+    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 9 }, costeUSD: 0 } })).toEqual({ ok: true, quedan: 1 });
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 10 }, costeUSD: 0 } });
+    expect(r).toMatchObject({ ok: false, motivo: 'cupo-agotado', limite: 10, usado: 10, mejora: 'plus' });
+    expect(r.ok === false && r.renuevaEl).toBe('2027-01-01T00:00:00.000Z');
+  });
+
+  it('función que no entra en el plan → propone el plan que la incluye', () => {
+    expect(comprobar({ accion: 'preguntar-fondo' })).toMatchObject({ ok: false, motivo: 'no-incluido', mejora: 'plus' });
+  });
+
+  it('en el plan más alto no propone mejora', () => {
+    const r = comprobar({ plan: 'pro', uso: { veces: { 'preguntar-rapida': 1500 }, costeUSD: 0 } });
+    expect(r).toMatchObject({ ok: false, motivo: 'cupo-agotado', mejora: null });
+  });
+
+  it('tope de gasto por persona aunque le queden preguntas', () => {
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 2 }, costeUSD: 0.25 } });
+    expect(r).toMatchObject({ ok: false, motivo: 'tope-coste' });
+  });
+
+  it('tope global: para la IA de pago a todo el mundo, también a Pro', () => {
+    const r = comprobar({ plan: 'pro', gastoGlobalUSD: 100, topeGlobalUSD: 100 });
+    expect(r).toMatchObject({ ok: false, motivo: 'tope-global', mejora: null });
+    expect(comprobar({ plan: 'pro', gastoGlobalUSD: 99.99, topeGlobalUSD: 100 }).ok).toBe(true);
+  });
+
+  it('datos raros: no deja pasar (mejor bloquear que gastar sin control)', () => {
+    for (const veces of [-1, NaN, Infinity]) {
+      expect(comprobar({ uso: { veces: { 'preguntar-rapida': veces }, costeUSD: 0 } })).toMatchObject({ ok: false, motivo: 'datos-no-validos' });
+    }
+    expect(comprobar({ uso: { veces: {}, costeUSD: NaN } })).toMatchObject({ ok: false, motivo: 'datos-no-validos' });
+    expect(comprobar({ gastoGlobalUSD: NaN, topeGlobalUSD: 100 })).toMatchObject({ ok: false, motivo: 'tope-global' });
+  });
+
+  it('plan desconocido se trata como gratis', () => {
+    expect(comprobar({ plan: 'oro' as never, accion: 'preguntar-fondo' })).toMatchObject({ ok: false, plan: 'gratis', motivo: 'no-incluido' });
+  });
+
+  it('plan sugerido', () => {
+    expect(planSugerido('gratis', 'preguntar-fondo')).toBe('plus');
+    expect(planSugerido('plus', 'preguntar-fondo')).toBe('pro');
+    expect(planSugerido('pro', 'traducir')).toBeNull();
+  });
+});
+
+describe('mensajes para la persona', () => {
+  it('cupo agotado: dice cuándo se renueva y qué ganaría', () => {
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 10 }, costeUSD: 0 } });
+    if (r.ok) throw new Error('debería bloquear');
+    expect(mensajeBloqueo(r)).toBe('Has usado tus preguntas rápidas de este mes; se renuevan el 1 de enero. Con el plan Plus tienes 300 al mes.');
+  });
+
+  it('no incluido', () => {
+    const r = comprobar({ accion: 'preguntar-fondo' });
+    if (r.ok) throw new Error('debería bloquear');
+    expect(mensajeBloqueo(r)).toBe('Las preguntas a fondo no entran en el plan Gratis. Con el plan Plus tienes 30 al mes.');
+  });
+
+  it('tope global: ofrece la alternativa gratuita', () => {
+    const r = comprobar({ gastoGlobalUSD: 5, topeGlobalUSD: 5 });
+    if (r.ok) throw new Error('debería bloquear');
+    expect(mensajeBloqueo(r)).toMatch(/modo Gratis/);
+  });
+});

@@ -41,3 +41,14 @@ Valoración de las 8 ideas propuestas el 7-12. «Esfuerzo» es orientativo: bajo
 - El texto del libro se guarda en la memoria temporal de Claude, así las preguntas siguientes sobre el mismo texto cuestan ~10 veces menos.
 - Límite de ~240.000 caracteres por envío (unas 120-150 páginas) para quedarse en la tarifa barata de Haiku (≤ 100.000 tokens).
 - Cada respuesta muestra lo que ha costado de verdad.
+
+## Freemium y suscripciones (fase 1 hecha el 8-12)
+
+- Planes, límites y reglas en un único archivo: `server/planes.ts` (lo usarán la página y el servidor). Pruebas en `tests/planes.test.ts`.
+- Solo se cuenta lo que cuesta dinero al servicio: preguntas Rápidas y A fondo con Claude y traducciones con Claude. Leer, subrayar, notas, vocabulario y Gemini con clave propia: gratis y sin límite.
+- **Sin decidir (Albert):** precios de Plus y Pro (`precioMesCent: null`), cifras de cupos y topes de gasto (provisionales), días de gracia (3), tope global de gasto al mes, forma de iniciar sesión, dominio propio y consulta al gestor (IVA, condiciones, desistimiento, RGPD).
+- Servidor: app Node.js en Hostinger (plan Unlimited la admite, con MySQL). Límites a tener en cuenta: 120 s por petición, 120 procesos compartidos con Kalculia y Relojia, la app se apaga sin visitas.
+- **Fase 2 hecha el 8-12 (cuentas):** entrar con enlace por correo, sin contraseñas (`server/cuentas.ts`); datos detrás de una interfaz (`server/almacen.ts`, hoy en memoria) y tablas MySQL en `server/esquema.sql`. Enlace de un solo uso (15 min) que confirma la página, no el clic (los antivirus del correo no lo gastan); sesión de 30 días en cookie protegida; máximo 3 enlaces por correo/15 min y 10 por IP/hora; no revela quién tiene cuenta. Pruebas en `tests/cuentas.test.ts`.
+- **Fase 2 completada el 8-12:** dependencias aprobadas nodemailer y mysql2 (0 vulnerabilidades). `server/correo-smtp.ts` (envío real), `server/almacen-mysql.ts` (MySQL; crea las tablas al arrancar; enlace consumido con bloqueo de fila) y `server/app.ts` (`npm start`): sirve dist/ con las mismas cabeceras de seguridad y la API de cuentas. Sin variables DB_*/SMTP_* funciona en memoria y escribe el enlace en el registro. Probado de verdad en local (vista previa «lector-servidor», puerto 8353). La app Node servirá también la web: ya no hace falta subir archivos sueltos a public_html/lector.
+- **Pendiente para publicarlo:** crear en Hostinger la base de datos MySQL, el buzón que envía los enlaces y la app Node.js con sus variables (PORT, ORIGEN, DB_*, SMTP_*). Sin probar todavía contra MySQL ni SMTP reales.
+- Siguientes fases: 3 IA de pago con cupo, 4 Stripe en modo prueba, 5 interfaz y avisos de mejora, 6 lanzamiento.

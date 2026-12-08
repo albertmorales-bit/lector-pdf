@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from 'react';
 import { deleteBook, exportAll, importAll, listBooks, type BookRecord } from '../lib/db';
 import { parseBackup } from '../lib/backup';
 import { Icon } from './Icon';
+import { GeminiKeyForm } from './GeminiKeyForm';
+import { WEB_MODE } from '../lib/webApi';
 
 interface Props {
   busy: string | null;
@@ -213,6 +215,14 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
           </p>
         )}
       </section>
+
+      {WEB_MODE && (
+        <section className="lib-backup" aria-label="Inteligencia artificial">
+          <h2>IA gratis (Gemini)</h2>
+          <p className="muted">El traductor y el asistente usan tu propia clave gratuita de Gemini. La copia de seguridad no la incluye.</p>
+          <GeminiKeyForm />
+        </section>
+      )}
 
       <footer className="lib-foot muted">
         Pulsa <kbd>?</kbd> dentro de un libro para ver los atajos.

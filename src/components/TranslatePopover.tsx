@@ -1,6 +1,7 @@
 // Tarjeta de traducción rápida junto al texto: para palabras (modo diccionario) y frases
 // cortas. Si el fragmento es largo, no traduce: ofrece «Explícamelo» en el asistente.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { WEB_MODE } from '../lib/webApi';
 import { bestEngine, getEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type TranslationResult } from '../lib/translate';
 import { Icon } from './Icon';
 
@@ -97,7 +98,11 @@ export function TranslatePopover({ x, top, bottom, text, context, page, domain, 
         </div>
       ) : noEngine ? (
         <div className="tr-pop-body">
-          <p className="tr-pop-msg">No hay traductor disponible. Añade tu clave gratuita de Gemini en lector-pdf/.env (lo explica el panel Traducir).</p>
+          <p className="tr-pop-msg">
+            {WEB_MODE
+              ? 'No hay traductor disponible. Pega tu clave gratuita de Gemini en el panel Traducir.'
+              : 'No hay traductor disponible. Añade tu clave gratuita de Gemini en lector-pdf/.env (lo explica el panel Traducir).'}
+          </p>
           <button className="link-btn" onClick={onOpenPanel}>
             Abrir el panel Traducir
           </button>

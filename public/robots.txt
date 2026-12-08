@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+# Cada página lleva «noindex»: se deja rastrear para que los buscadores vean esa orden.

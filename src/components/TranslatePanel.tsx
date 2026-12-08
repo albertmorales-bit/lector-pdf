@@ -1,7 +1,9 @@
 // Traductor EN→ES del panel lateral. Recibe el texto seleccionado en el PDF
 // (o el que pegues) y lo traduce con Claude, con contexto, o con el traductor de Chrome.
 import { useEffect, useRef, useState } from 'react';
-import { bestEngine, DOMAIN_LABEL, getEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
+import { GeminiKeyForm } from './GeminiKeyForm';
+import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
+import { bestEngine, DOMAIN_LABEL, getEngines, resetEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
 
 export interface TranslateRequest {
   text: string;
@@ -38,9 +40,16 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
   const job = useRef(0);
 
   useEffect(() => {
-    getEngines().then((e) => {
-      setEngines(e);
-      setEngine(bestEngine(e) ?? 'chrome');
+    const load = () =>
+      getEngines().then((e) => {
+        setEngines(e);
+        setEngine(bestEngine(e) ?? 'chrome');
+      });
+    void load();
+    // Versión web: al guardar o quitar la clave de Gemini, se vuelve a mirar.
+    return onGeminiKeyChange(() => {
+      resetEngines();
+      void load();
     });
   }, []);
 
@@ -136,7 +145,8 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
         <p className="ask-privacy muted">Gratis con Gemini. A cambio, Google puede usar el texto que envías para mejorar sus productos.</p>
       )}
 
-      {none && (
+      {WEB_MODE && engines && !engines.gemini && <GeminiKeyForm />}
+      {none && !WEB_MODE && (
         <div className="notice">
           <p>
             <strong>No hay traductor disponible todavía.</strong>

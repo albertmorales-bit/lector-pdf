@@ -121,11 +121,15 @@ export async function askGemini(opts: {
   signal: AbortSignal;
   onText: (t: string) => void;
   maxOutputTokens?: number;
+  /** Desde el navegador, false: Google no permite la cabecera Api-Revision en una página web (CORS). Sin ella responde igual (probado el 8-12-2026). */
+  revisionHeader?: boolean;
 }): Promise<{ usage: GeminiUsage; incomplete: boolean }> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-goog-api-key': opts.apiKey };
+  if (opts.revisionHeader !== false) headers['Api-Revision'] = API_REVISION;
   const res = await fetch(ENDPOINT, {
     method: 'POST',
     signal: opts.signal,
-    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': opts.apiKey, 'Api-Revision': API_REVISION },
+    headers,
     body: JSON.stringify({
       model: GEMINI_MODEL,
       input: opts.input,

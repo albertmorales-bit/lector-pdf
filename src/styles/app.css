@@ -1900,6 +1900,45 @@ code {
   font-size: 12px;
 }
 
+/* Versión web: clave de Gemini de cada persona */
+.key-form p {
+  margin: 0 0 8px;
+}
+
+.key-form-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.key-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.key-problem {
+  color: var(--danger, #b3261e);
+  font-weight: 600;
+}
+
+.key-note {
+  margin: 8px 0 0 !important;
+  font-size: 12px;
+}
+
+.key-form.is-saved {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  align-items: baseline;
+  margin: 10px 0 0;
+  font-size: 13px;
+}
+
+.ask .key-form {
+  margin: 10px 14px 0;
+}
+
 .ask .notice {
   margin: 10px 14px 0;
 }

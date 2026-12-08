@@ -112,6 +112,12 @@ export function getEngines(): Promise<Engines> {
   return enginesOnce;
 }
 
+/** Olvida lo que se sabía de los traductores (p. ej., al guardar o quitar una clave). */
+export function resetEngines(): void {
+  enginesOnce = null;
+  enginesAt = 0;
+}
+
 let chromeTranslator: Promise<ChromeTranslator> | null = null;
 
 async function translateChrome(text: string): Promise<TranslationResult> {

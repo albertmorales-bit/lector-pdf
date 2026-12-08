@@ -21,6 +21,8 @@ import {
   type Usage,
 } from '../lib/ask';
 import { Icon } from './Icon';
+import { GeminiKeyForm } from './GeminiKeyForm';
+import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
 
 export interface AskSeed {
   text: string;
@@ -102,6 +104,16 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
 
   // ¿Qué claves hay (Gemini gratis, Claude de pago)? Se pregunta al servidor local al abrir, hasta que haya alguna.
   const anyEngine = Boolean(engines && (engines.claude || engines.gemini));
+  // Versión web: al guardar o quitar la clave, se vuelve a mirar.
+  const [keyVersion, setKeyVersion] = useState(0);
+  useEffect(
+    () =>
+      onGeminiKeyChange(() => {
+        setEngines(null);
+        setKeyVersion((v) => v + 1);
+      }),
+    [],
+  );
   useEffect(() => {
     if (!open || anyEngine) return;
     fetch('/api/preguntar', { cache: 'no-store' })
@@ -113,7 +125,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         setMode((m) => (modeAvailable(m, e) ? m : e.gemini ? 'gratis' : e.claude ? 'rapida' : m));
       })
       .catch(() => setEngines({ claude: false, gemini: false }));
-  }, [open, anyEngine]);
+  }, [open, anyEngine, keyVersion]);
   /** null = aún no se sabe; true/false = hay clave para el modo elegido. */
   const ready = engines === null ? null : modeAvailable(mode, engines);
 
@@ -203,7 +215,9 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       if (!ready) {
         setProblem(
           mode === 'gratis'
-            ? 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
+            ? WEB_MODE
+              ? 'Falta tu clave gratuita de Gemini: pégala arriba y pulsa «Guardar».'
+              : 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
             : 'Falta la clave de Claude: crea lector-pdf/.env con ANTHROPIC_API_KEY=… y vuelve a arrancar el lector.',
         );
         return;
@@ -337,7 +351,8 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         <p className="ask-preview muted">{preview}</p>
       </div>
 
-      {ready === false && mode === 'gratis' && (
+      {ready === false && mode === 'gratis' && WEB_MODE && <GeminiKeyForm />}
+      {ready === false && mode === 'gratis' && !WEB_MODE && (
         <div className="notice">
           <p>
             <strong>Falta la clave gratuita de Gemini.</strong> Entra en <code>aistudio.google.com</code> con tu cuenta de Google, pulsa «Get API key» y crea
