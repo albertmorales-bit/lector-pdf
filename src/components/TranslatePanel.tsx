@@ -22,7 +22,11 @@ interface Props {
   onAddWord: (word: string, result: TranslationResult, context: string, page: number | null) => Promise<boolean>;
 }
 
-const ENGINE_LABEL: Record<Engine, string> = { gemini: 'Gemini · gratis, con contexto', claude: 'Claude · de pago', chrome: 'Traductor de Chrome · en tu equipo' };
+const ENGINE_LABEL: Record<Engine, string> = {
+  gemini: 'Gemini · gratis, con contexto',
+  claude: WEB_MODE ? 'Claude · con tu cuenta, con contexto' : 'Claude · de pago',
+  chrome: 'Traductor de Chrome · en tu equipo',
+};
 const ENGINE_OFF: Record<Engine, string> = { gemini: 'Falta la clave gratuita de Gemini', claude: 'Falta la clave de Claude', chrome: 'Este navegador no trae traductor integrado' };
 
 export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }: Props) {
@@ -145,7 +149,12 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
         <p className="ask-privacy muted">Gratis con Gemini. A cambio, Google puede usar el texto que envías para mejorar sus productos.</p>
       )}
 
-      {WEB_MODE && engines && !engines.gemini && <GeminiKeyForm />}
+      {WEB_MODE && engines && !engines.gemini && !engines.claude && (
+        <p className="muted">
+          Con tu <a href="#/entrar">cuenta</a> tienes traducciones con IA sin poner nada. También puedes usar tu propia clave gratuita de Gemini:
+        </p>
+      )}
+      {WEB_MODE && engines && !engines.gemini && !engines.claude && <GeminiKeyForm />}
       {none && !WEB_MODE && (
         <div className="notice">
           <p>

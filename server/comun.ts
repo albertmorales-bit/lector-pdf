@@ -97,6 +97,14 @@ export const ASK_MODELS = {
 /** gratis = Gemini (nivel gratuito de Google); rapida y fondo = Claude. */
 export type AskMode = keyof typeof ASK_MODELS | 'gratis';
 
+/** Precios en dólares por millón de tokens (diciembre de 2026, ver MEJORAS.md). Los usan la página
+ * (para enseñar lo que cuesta) y el servidor (para apuntar el gasto de cada persona). */
+export const PRICES_IA: Record<AskMode, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
+  gratis: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, // Gemini, nivel gratuito
+  rapida: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }, // Haiku 5.5, peticiones ≤ 100.000 tokens
+  fondo: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, // Sonnet 5.5
+};
+
 /** Unos 60.000-80.000 tokens: deja la petición en la tarifa barata de Haiku (≤ 100.000). */
 export const MAX_CONTEXT_CHARS = 240_000;
 const MAX_QUESTION = 2000;

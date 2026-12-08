@@ -52,6 +52,25 @@ describe('definición de planes (coherencia)', () => {
     }
   });
 
+  it('pagando el año, lo que queda tras IVA y Stripe cubre el tope de gasto (1 € ≥ 1 $)', () => {
+    for (const p of Object.values(PLANES)) {
+      if (!p.precioAnualCent) continue;
+      // Sin IVA (21 %) y con la comisión europea de Stripe (1,5 % + 0,25 €), repartido en 12 meses.
+      const netoMesEur = (p.precioAnualCent / 100 / 1.21 - (p.precioAnualCent / 100) * 0.015 - 0.25) / 12;
+      expect(p.topeCosteUSD).toBeLessThan(netoMesEur);
+    }
+  });
+
+  it('los precios de Plus y Pro están puestos y el anual sale un 30 % más barato', () => {
+    for (const id of ['plus', 'pro'] as const) {
+      const p = PLANES[id];
+      expect(p.precioMesCent).toBeGreaterThan(0);
+      const descuento = 1 - p.precioAnualCent! / (p.precioMesCent! * 12);
+      expect(descuento).toBeGreaterThan(0.295);
+      expect(descuento).toBeLessThan(0.305);
+    }
+  });
+
   it('el modo Gratis (Gemini con clave propia) no se cuenta', () => {
     expect(accionDePregunta('gratis')).toBeNull();
     expect(accionDePregunta('rapida')).toBe('preguntar-rapida');
@@ -135,7 +154,7 @@ describe('comprobar uso', () => {
   });
 
   it('en el plan más alto no propone mejora', () => {
-    const r = comprobar({ plan: 'pro', uso: { veces: { 'preguntar-rapida': 1500 }, costeUSD: 0 } });
+    const r = comprobar({ plan: 'pro', uso: { veces: { 'preguntar-rapida': 1000 }, costeUSD: 0 } });
     expect(r).toMatchObject({ ok: false, motivo: 'cupo-agotado', mejora: null });
   });
 
@@ -179,7 +198,7 @@ describe('mensajes para la persona', () => {
   it('no incluido', () => {
     const r = comprobar({ accion: 'preguntar-fondo' });
     if (r.ok) throw new Error('debería bloquear');
-    expect(mensajeBloqueo(r)).toBe('Las preguntas a fondo no entran en el plan Gratis. Con el plan Plus tienes 30 al mes.');
+    expect(mensajeBloqueo(r)).toBe('Las preguntas a fondo no entran en el plan Gratis. Con el plan Plus tienes 15 al mes.');
   });
 
   it('tope global: ofrece la alternativa gratuita', () => {

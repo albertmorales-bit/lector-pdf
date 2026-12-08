@@ -2,8 +2,10 @@
 // Lo usan la página (para avisar a tiempo) y el servidor (que es quien decide de verdad).
 // Sin dependencias de Node ni del navegador, como comun.ts.
 //
-// OJO: las cifras de LÍMITES y TOPES son PROVISIONALES (fase 1, 08-12-2026) y los precios están
-// vacíos a propósito: los decide Albert. Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
+// Precios decididos por Albert el 08-12-2026: Plus 4,99 €/mes y Pro 9,99 €/mes, con un 30 % menos
+// pagando el año (3,49 € y 6,99 € al mes). Los cupos y topes de gasto se ajustaron ese día para que
+// el pago anual, una vez quitados IVA (21 %) y comisión de Stripe, siga cubriendo el gasto máximo en IA.
+// Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
 
 import type { AskMode } from './comun.ts';
 
@@ -19,6 +21,8 @@ export interface Plan {
   nombre: string;
   /** Precio al mes en céntimos de euro con IVA. null = sin decidir (no se puede vender). */
   precioMesCent: number | null;
+  /** Precio del año entero en céntimos de euro con IVA (pagado de una vez). null = no se vende anual. */
+  precioAnualCent: number | null;
   /** Veces al mes que se puede hacer cada acción. 0 = no incluida en el plan. */
   limites: Record<Accion, number>;
   /** Tope interno de gasto en IA al mes por persona, en dólares (lo que cobra el proveedor).
@@ -31,6 +35,7 @@ export const PLANES: Record<PlanId, Plan> = {
     id: 'gratis',
     nombre: 'Gratis',
     precioMesCent: 0,
+    precioAnualCent: 0,
     // Unas pocas preguntas de Claude para que se note la diferencia; Gemini con clave propia, sin límite.
     limites: { 'preguntar-rapida': 10, 'preguntar-fondo': 0, traducir: 50 },
     topeCosteUSD: 0.25,
@@ -38,16 +43,18 @@ export const PLANES: Record<PlanId, Plan> = {
   plus: {
     id: 'plus',
     nombre: 'Plus',
-    precioMesCent: null,
-    limites: { 'preguntar-rapida': 300, 'preguntar-fondo': 30, traducir: 2000 },
-    topeCosteUSD: 3,
+    precioMesCent: 499,
+    precioAnualCent: 4188, // 3,49 € al mes
+    limites: { 'preguntar-rapida': 300, 'preguntar-fondo': 15, traducir: 2000 },
+    topeCosteUSD: 2,
   },
   pro: {
     id: 'pro',
     nombre: 'Pro',
-    precioMesCent: null,
-    limites: { 'preguntar-rapida': 1500, 'preguntar-fondo': 200, traducir: 10000 },
-    topeCosteUSD: 12,
+    precioMesCent: 999,
+    precioAnualCent: 8388, // 6,99 € al mes
+    limites: { 'preguntar-rapida': 1000, 'preguntar-fondo': 50, traducir: 10000 },
+    topeCosteUSD: 5,
   },
 };
 

@@ -2,6 +2,7 @@
 // cuesta, cómo se lee la respuesta que llega a trozos y cómo se pinta (negritas, listas
 // y referencias a páginas que se pueden pulsar).
 import type { OutlineEntry } from './pdf';
+import { PRICES_IA } from '../../server/comun';
 
 export type AskScope = 'seleccion' | 'pagina' | 'cercanas' | 'capitulo' | 'libro';
 /** gratis = Gemini (nivel gratuito de Google); rapida y fondo = Claude (de pago). */
@@ -132,12 +133,8 @@ export function selectionContext(selection: string, page: number | null): string
 
 // --- Coste -------------------------------------------------------------------
 
-/** Precios en dólares por millón de tokens (diciembre de 2026, ver MEJORAS.md). */
-const PRICES: Record<AskMode, { input: number; output: number; cacheRead: number; cacheWrite: number }> = {
-  gratis: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, // Gemini, nivel gratuito
-  rapida: { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }, // Haiku 5.5, peticiones ≤ 100.000 tokens
-  fondo: { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }, // Sonnet 5.5
-};
+/** Precios en dólares por millón de tokens: en server/comun.ts (los comparte con el servidor). */
+const PRICES = PRICES_IA;
 
 export interface Usage {
   input: number;

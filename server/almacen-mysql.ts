@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import mysql from 'mysql2/promise';
-import type { Almacen, Usuario } from './almacen.ts';
+import { costeSeguro, mesUTC, type Almacen, type Usuario } from './almacen.ts';
+import { PLANES, type Accion, type EstadoStripe, type PlanId, type Suscripcion } from './planes.ts';
 
 export interface ConfigMysql {
   host: string;
@@ -115,11 +116,74 @@ export class AlmacenMysql implements Almacen {
     await this.pool.execute('DELETE FROM sesiones WHERE caduca < ?', [ahora]);
   }
 
-  // Fases 3 y 4.
-  async suscripcion() {
-    return null;
+  async suscripcion(usuarioId: string): Promise<Suscripcion | null> {
+    if (!/^\d{1,19}$/.test(usuarioId)) return null;
+    const [f] = await this.pool.execute<Fila[]>('SELECT plan, estado, periodo_inicio, periodo_fin FROM suscripciones WHERE usuario_id = ?', [usuarioId]);
+    if (!f[0] || !(String(f[0].plan) in PLANES)) return null;
+    return {
+      plan: String(f[0].plan) as PlanId,
+      estado: String(f[0].estado) as EstadoStripe,
+      periodoInicio: new Date(f[0].periodo_inicio).toISOString(),
+      periodoFin: new Date(f[0].periodo_fin).toISOString(),
+    };
   }
-  async uso() {
-    return { veces: {}, costeUSD: 0 };
+
+  async guardarSuscripcion(usuarioId: string, s: Suscripcion & { stripeId: string }, ahora: Date) {
+    await this.pool.execute(
+      'INSERT INTO suscripciones (usuario_id, plan, estado, periodo_inicio, periodo_fin, stripe_id, actualizado) VALUES (?, ?, ?, ?, ?, ?, ?) ' +
+        'ON DUPLICATE KEY UPDATE plan = VALUES(plan), estado = VALUES(estado), periodo_inicio = VALUES(periodo_inicio), ' +
+        'periodo_fin = VALUES(periodo_fin), stripe_id = VALUES(stripe_id), actualizado = VALUES(actualizado)',
+      [usuarioId, s.plan, s.estado, new Date(s.periodoInicio), new Date(s.periodoFin), s.stripeId, ahora],
+    );
+  }
+
+  async clienteStripe(usuarioId: string) {
+    const [f] = await this.pool.execute<Fila[]>('SELECT cliente FROM clientes_stripe WHERE usuario_id = ?', [usuarioId]);
+    return f[0] ? String(f[0].cliente) : null;
+  }
+  async guardarClienteStripe(usuarioId: string, cliente: string) {
+    await this.pool.execute('INSERT INTO clientes_stripe (usuario_id, cliente) VALUES (?, ?) ON DUPLICATE KEY UPDATE cliente = VALUES(cliente)', [usuarioId, cliente]);
+  }
+  async usuarioPorClienteStripe(cliente: string) {
+    const [f] = await this.pool.execute<Fila[]>('SELECT usuario_id FROM clientes_stripe WHERE cliente = ?', [cliente]);
+    return f[0] ? String(f[0].usuario_id) : null;
+  }
+
+  async uso(usuarioId: string, periodoInicio: Date) {
+    const [f] = await this.pool.execute<Fila[]>('SELECT accion, veces FROM uso WHERE usuario_id = ? AND periodo_inicio = ?', [usuarioId, periodoInicio]);
+    const [c] = await this.pool.execute<Fila[]>('SELECT coste_usd FROM uso_coste WHERE usuario_id = ? AND periodo_inicio = ?', [usuarioId, periodoInicio]);
+    const veces: Partial<Record<Accion, number>> = {};
+    for (const x of f) veces[String(x.accion) as Accion] = Number(x.veces) || 0;
+    return { veces, costeUSD: c[0] ? Number(c[0].coste_usd) || 0 : 0 };
+  }
+
+  async reservarUso(usuarioId: string, periodoInicio: Date, accion: Accion, limite: number) {
+    if (!(limite > 0)) return false;
+    // Fila a 0 si no existe; luego +1 solo si queda cupo. La actualización es atómica en InnoDB.
+    await this.pool.execute('INSERT IGNORE INTO uso (usuario_id, periodo_inicio, accion, veces) VALUES (?, ?, ?, 0)', [usuarioId, periodoInicio, accion]);
+    const [r] = await this.pool.execute<mysql.ResultSetHeader>(
+      'UPDATE uso SET veces = veces + 1 WHERE usuario_id = ? AND periodo_inicio = ? AND accion = ? AND veces < ?',
+      [usuarioId, periodoInicio, accion, Math.floor(limite)],
+    );
+    return r.affectedRows === 1;
+  }
+
+  async liberarUso(usuarioId: string, periodoInicio: Date, accion: Accion) {
+    await this.pool.execute('UPDATE uso SET veces = veces - 1 WHERE usuario_id = ? AND periodo_inicio = ? AND accion = ? AND veces > 0', [usuarioId, periodoInicio, accion]);
+  }
+
+  async sumarCoste(usuarioId: string, periodoInicio: Date, costeUSD: number, ahora: Date) {
+    const c = costeSeguro(costeUSD);
+    if (!c) return;
+    await this.pool.execute(
+      'INSERT INTO uso_coste (usuario_id, periodo_inicio, coste_usd) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE coste_usd = coste_usd + VALUES(coste_usd)',
+      [usuarioId, periodoInicio, c],
+    );
+    await this.pool.execute('INSERT INTO gasto_mes (mes, coste_usd) VALUES (?, ?) ON DUPLICATE KEY UPDATE coste_usd = coste_usd + VALUES(coste_usd)', [mesUTC(ahora), c]);
+  }
+
+  async gastoGlobal(ahora: Date) {
+    const [f] = await this.pool.execute<Fila[]>('SELECT coste_usd FROM gasto_mes WHERE mes = ?', [mesUTC(ahora)]);
+    return f[0] ? Number(f[0].coste_usd) || 0 : 0;
   }
 }

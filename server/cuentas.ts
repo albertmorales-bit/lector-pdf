@@ -37,6 +37,7 @@ export function textoCorreo(url: string): { asunto: string; texto: string } {
     texto:
       `Hola:\n\nAquí tienes tu enlace para entrar en Lector:\n${url}\n\n` +
       `Caduca en ${MINUTOS_ENLACE} minutos y solo sirve una vez.\n` +
+      'Ábrelo en el navegador donde vas a leer: la sesión se queda en ese navegador.\n' +
       'Si no lo has pedido tú, ignora este correo: sin el enlace nadie puede entrar.\n\n' +
       'Si algo no funciona, contesta a este correo y te leo yo.\n\n' +
       'Un saludo,\nAlbert\n',

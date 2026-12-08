@@ -23,6 +23,7 @@ import {
 import { Icon } from './Icon';
 import { GeminiKeyForm } from './GeminiKeyForm';
 import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
+import { recordarVuelta } from '../lib/cuenta';
 
 export interface AskSeed {
   text: string;
@@ -84,7 +85,8 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
 ) {
   const [engines, setEngines] = useState<{ claude: boolean; gemini: boolean } | null>(null);
   const [scope, setScope] = useState<AskScope>('pagina');
-  const [mode, setMode] = useState<AskMode>('gratis');
+  // En la web, lo normal es preguntar con la cuenta (Rápido); sin cuenta ni clave se explica cómo entrar.
+  const [mode, setMode] = useState<AskMode>(WEB_MODE ? 'rapida' : 'gratis');
   const [selText, setSelText] = useState<{ text: string; page: number | null } | null>(null);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [frozen, setFrozen] = useState<FrozenContext | null>(null);
@@ -166,7 +168,8 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
     if (!range) return scope === 'capitulo' ? 'Este libro no tiene índice: elige otro alcance' : '';
     const pages = range.to - range.from + 1;
     const est = estimateFirstCost(mode, pages * 2800);
-    return `${range.title ? `«${range.title}» · ` : ''}${pagesLabel(range.from, range.to)} · primera pregunta ≈ ${mode === 'gratis' ? 'gratis' : formatUSD(est)}`;
+    const coste = mode === 'gratis' ? 'gratis' : WEB_MODE ? 'cuenta 1 de tu plan' : `≈ ${formatUSD(est)}`;
+    return `${range.title ? `«${range.title}» · ` : ''}${pagesLabel(range.from, range.to)} · primera pregunta ${coste}`;
   }, [frozen, scope, selText, range, mode]);
 
   // Fija el texto de la conversación (solo la primera vez).
@@ -218,7 +221,9 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
             ? WEB_MODE
               ? 'Falta tu clave gratuita de Gemini: pégala arriba y pulsa «Guardar».'
               : 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
-            : 'Falta la clave de Claude: crea lector-pdf/.env con ANTHROPIC_API_KEY=… y vuelve a arrancar el lector.',
+            : WEB_MODE
+              ? 'Entra en tu cuenta para preguntar en modo Rápido o A fondo.'
+              : 'Falta la clave de Claude: crea lector-pdf/.env con ANTHROPIC_API_KEY=… y vuelve a arrancar el lector.',
         );
         return;
       }
@@ -318,7 +323,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
           <Icon name="sparkle" size={16} /> Preguntar a la IA
         </span>
         <div className="ask-mode" role="radiogroup" aria-label="Modo">
-          {(['gratis', 'rapida', 'fondo'] as AskMode[]).filter((m) => m === 'gratis' || !engines || engines.claude).map((m) => (
+          {(['gratis', 'rapida', 'fondo'] as AskMode[]).filter((m) => m === 'gratis' || WEB_MODE || !engines || engines.claude).map((m) => (
             <button
               key={m}
               role="radio"
@@ -361,7 +366,23 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
           <p>Se envía a Google el texto del alcance elegido y tus preguntas; nada más.</p>
         </div>
       )}
-      {ready === false && mode !== 'gratis' && (
+      {ready === false && mode !== 'gratis' && WEB_MODE && (
+        <div className="notice">
+          <p>
+            <strong>Entra en tu cuenta para preguntar sin poner ninguna clave.</strong> El plan Gratis incluye {''}
+            10 preguntas rápidas al mes; Plus y Pro, muchas más y las preguntas a fondo.
+          </p>
+          <p className="ask-cta">
+            <a className="btn btn-sm btn-ink" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>
+              Entrar
+            </a>
+            <a className="btn btn-sm" href="#/precios" onClick={() => recordarVuelta(window.location.hash)}>
+              Ver planes
+            </a>
+          </p>
+        </div>
+      )}
+      {ready === false && mode !== 'gratis' && !WEB_MODE && (
         <div className="notice">
           <p>
             <strong>Falta la clave de Claude.</strong> Crea el archivo <code>lector-pdf/.env</code> con la línea <code>ANTHROPIC_API_KEY=…</code> y vuelve a arrancar el lector.
@@ -371,6 +392,9 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       )}
       {ready && mode === 'gratis' && turns.length === 0 && (
         <p className="ask-privacy muted">Gratis con Gemini. A cambio, Google puede usar el texto que envías para mejorar sus productos.</p>
+      )}
+      {ready && mode !== 'gratis' && WEB_MODE && turns.length === 0 && (
+        <p className="ask-privacy muted">Con tu cuenta. Para responder, el texto elegido y tu pregunta se envían a Anthropic (Claude), que no los usa para entrenar.</p>
       )}
 
       <div className="ask-list" ref={listRef}>
@@ -409,6 +433,14 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
               {t.error && (
                 <p className="ask-warn is-error" role="alert">
                   {t.error}
+                  {WEB_MODE && /plan|Entra en tu cuenta/.test(t.error) && (
+                    <>
+                      {' '}
+                      <a className="link-btn" href={/Entra en tu cuenta/.test(t.error) ? '#/entrar' : '#/precios'} onClick={() => recordarVuelta(window.location.hash)}>
+                        {/Entra en tu cuenta/.test(t.error) ? 'Entrar' : 'Ver planes'}
+                      </a>
+                    </>
+                  )}
                 </p>
               )}
               {!t.streaming && t.content && (
@@ -427,7 +459,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
                   </button>
                   {t.usage && t.mode && (
                     <span className="muted ask-cost" title="Coste real según lo que ha contado Claude">
-                      {t.mode === 'gratis' ? 'Gratis · Gemini' : `${MODE_LABEL[t.mode]} · ${formatUSD(costUSD(t.mode, t.usage))}`}
+                      {t.mode === 'gratis' ? 'Gratis · Gemini' : WEB_MODE ? `${MODE_LABEL[t.mode]} · de tu plan` : `${MODE_LABEL[t.mode]} · ${formatUSD(costUSD(t.mode, t.usage))}`}
                     </span>
                   )}
                 </div>
@@ -479,7 +511,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       <footer className="ask-foot muted">
         {turns.length > 0 ? (
           <>
-            <span>Esta conversación: {total > 0 ? formatUSD(total) : 'gratis'}</span>
+            <span>{WEB_MODE ? '' : `Esta conversación: ${total > 0 ? formatUSD(total) : 'gratis'}`}</span>
             <button className="link-btn" onClick={resetConversation}>
               Nueva conversación
             </button>

@@ -5,6 +5,7 @@ import { parseBackup } from '../lib/backup';
 import { Icon } from './Icon';
 import { GeminiKeyForm } from './GeminiKeyForm';
 import { WEB_MODE } from '../lib/webApi';
+import { BarraCuenta } from './Cuenta';
 
 interface Props {
   busy: string | null;
@@ -110,6 +111,7 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
 
   return (
     <div className="library">
+      {WEB_MODE && <BarraCuenta onBiblioteca={() => window.scrollTo({ top: 0 })} />}
       <header className="lib-head">
         <p className="lib-kicker">Lector</p>
         <h1>Tu biblioteca</h1>
@@ -218,8 +220,10 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
 
       {WEB_MODE && (
         <section className="lib-backup" aria-label="Inteligencia artificial">
-          <h2>IA gratis (Gemini)</h2>
-          <p className="muted">El traductor y el asistente usan tu propia clave gratuita de Gemini. La copia de seguridad no la incluye.</p>
+          <h2>Opción avanzada: IA gratis con tu clave de Gemini</h2>
+          <p className="muted">
+            Con tu <a href="#/entrar">cuenta</a> tienes preguntas y traducciones con IA sin poner nada. Si prefieres no tener cupo, pega aquí tu propia clave gratuita de Gemini: se guarda solo en este navegador y la copia de seguridad no la incluye.
+          </p>
           <GeminiKeyForm />
         </section>
       )}

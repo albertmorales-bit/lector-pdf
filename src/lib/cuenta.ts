@@ -1,0 +1,117 @@
+// Cuenta, plan y pagos desde la página: habla con /api/cuenta/* y /api/pago/* del servidor
+// (server/cuentas.ts y server/pagos.ts). Solo existe en la versión web con servidor propio.
+import type { PlanId } from '../../server/planes';
+
+export interface Cupo {
+  accion: 'preguntar-rapida' | 'preguntar-fondo' | 'traducir';
+  nombre: string;
+  limite: number;
+  usado: number;
+}
+
+export type Yo =
+  | { conectado: false }
+  | { conectado: true; email: string; plan: PlanId; planNombre: string; renuevaEl: string; cupos: Cupo[] };
+
+const EVENTO = 'lector:cuenta';
+const VOLVER = 'lector-pdf:volver-a';
+
+/** Avisa a quien escuche (asistente, traductor, cabecera) de que la cuenta ha cambiado. */
+export function avisarCambioCuenta(): void {
+  cache = null;
+  window.dispatchEvent(new Event(EVENTO));
+  // El asistente y el traductor ya escuchan este evento para volver a mirar qué motores hay.
+  window.dispatchEvent(new Event('lector:gemini-key'));
+}
+
+export function onCambioCuenta(cb: () => void): () => void {
+  window.addEventListener(EVENTO, cb);
+  return () => window.removeEventListener(EVENTO, cb);
+}
+
+let cache: Promise<Yo> | null = null;
+
+/** Quién soy. Sin servidor (versión de escritorio) o sin conexión: «no conectado». */
+export function quienSoy(forzar = false): Promise<Yo> {
+  if (!cache || forzar) {
+    cache = fetch('/api/cuenta/yo', { cache: 'no-store', credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : { conectado: false }))
+      .then((d: Yo) => (d && d.conectado === true && Array.isArray(d.cupos) ? d : { conectado: false as const }))
+      .catch(() => ({ conectado: false as const }));
+  }
+  return cache;
+}
+
+async function post(ruta: string, body: unknown = {}): Promise<Record<string, unknown>> {
+  let r: Response;
+  try {
+    r = await fetch(ruta, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  } catch {
+    throw new Error('No hay conexión. ¿Tienes internet?');
+  }
+  const d = (await r.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!r.ok) throw new Error(typeof d.error === 'string' ? d.error : 'Algo ha fallado. Prueba de nuevo en un momento.');
+  return d;
+}
+
+/** Pide el enlace de entrada. Devuelve el mensaje para enseñar. */
+export async function pedirEnlace(email: string): Promise<string> {
+  const d = await post('/api/cuenta/entrar', { email });
+  return typeof d.mensaje === 'string' ? d.mensaje : 'Te hemos enviado un enlace. Mira tu correo.';
+}
+
+/** Gasta el enlace del correo y crea la sesión. */
+export async function confirmarEnlace(token: string): Promise<void> {
+  await post('/api/cuenta/confirmar', { token });
+  avisarCambioCuenta();
+}
+
+export async function salir(): Promise<void> {
+  await post('/api/cuenta/salir');
+  avisarCambioCuenta();
+}
+
+/** Abre la página de pago de Stripe (o el portal si ya tienes un plan de pago). */
+export async function irAPagar(plan: 'plus' | 'pro', periodo: 'mes' | 'anual'): Promise<void> {
+  const d = await post('/api/pago/suscribirse', { plan, periodo });
+  if (typeof d.url !== 'string' || !/^https:\/\/(checkout|billing)\.stripe\.com\//.test(d.url)) throw new Error('No se ha podido abrir el pago.');
+  window.location.assign(d.url);
+}
+
+/** Portal de Stripe: tarjeta, facturas, cambiar de plan o cancelar. */
+export async function irAlPortal(): Promise<void> {
+  const d = await post('/api/pago/portal');
+  if (typeof d.url !== 'string' || !/^https:\/\/billing\.stripe\.com\//.test(d.url)) throw new Error('No se ha podido abrir la gestión del pago.');
+  window.location.assign(d.url);
+}
+
+/** Recuerda dónde estabas (p. ej., un libro) para volver tras entrar. */
+export function recordarVuelta(hash: string): void {
+  try {
+    if (/^#\/libro\/[a-f0-9]{64}$/.test(hash)) sessionStorage.setItem(VOLVER, hash);
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+export function vueltaPendiente(): string | null {
+  try {
+    const h = sessionStorage.getItem(VOLVER);
+    sessionStorage.removeItem(VOLVER);
+    return h && /^#\/libro\/[a-f0-9]{64}$/.test(h) ? h : null;
+  } catch {
+    return null;
+  }
+}
+
+/** «4,99 €» a partir de céntimos. */
+export function euros(cent: number): string {
+  const v = Number.isFinite(cent) ? Math.max(0, cent) / 100 : 0;
+  return `${v.toLocaleString('es-ES', { minimumFractionDigits: v % 1 ? 2 : 0, maximumFractionDigits: 2 })} €`;
+}
+
+/** «1 de enero» a partir de una fecha ISO. */
+export function fechaLarga(iso: string): string {
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', timeZone: 'Europe/Madrid' });
+}

@@ -6,6 +6,9 @@
 //   ORIGEN          dirección pública, p. ej. https://lector.kalculia.com (en local, http://localhost:PORT)
 //   DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME     → MySQL (si faltan: memoria, se pierde al reiniciar)
 //   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, CORREO_DE → correo (si faltan: el enlace sale en el registro)
+//   ANTHROPIC_API_KEY  clave de Claude del servicio (si falta: la IA de pago queda apagada)
+//   TOPE_GASTO_MES_USD tope de gasto en IA de todo el servicio al mes, en dólares (por defecto 30)
+//   STRIPE_*           pagos (ver pagos.ts; si falta alguna: los pagos quedan apagados)
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
@@ -14,6 +17,8 @@ import { AlmacenMemoria, type Almacen } from './almacen.ts';
 import { AlmacenMysql, configMysqlDesdeEntorno } from './almacen-mysql.ts';
 import { CorreoConsola, crearApiCuentas, type Correo } from './cuentas.ts';
 import { CorreoSmtp, configSmtpDesdeEntorno } from './correo-smtp.ts';
+import { clienteClaude, crearApiIa, MAX_CUERPO_PREGUNTA } from './ia.ts';
+import { configStripeDesdeEntorno, crearApiPagos } from './pagos.ts';
 
 const env = process.env;
 // Hostinger puede dar un número de puerto o la ruta de un «socket»; las dos valen para listen().
@@ -95,13 +100,13 @@ async function servirArchivo(pathname: string, res: ServerResponse, soloCabecera
 }
 
 /** Lee el cuerpo con un tope; null si se pasa. */
-function leerCuerpo(req: IncomingMessage): Promise<Buffer | null> {
+function leerCuerpo(req: IncomingMessage, max = MAX_CUERPO): Promise<Buffer | null> {
   return new Promise((resolve, reject) => {
     const trozos: Buffer[] = [];
     let total = 0;
     req.on('data', (t: Buffer) => {
       total += t.length;
-      if (total > MAX_CUERPO) {
+      if (total > max) {
         resolve(null);
         req.destroy();
       } else trozos.push(t);
@@ -111,19 +116,35 @@ function leerCuerpo(req: IncomingMessage): Promise<Buffer | null> {
   });
 }
 
-function aRequest(req: IncomingMessage, cuerpo: Buffer | null): Request {
+function aRequest(req: IncomingMessage, cuerpo: Buffer | null, signal?: AbortSignal): Request {
   const h = new Headers();
   for (const [k, v] of Object.entries(req.headers)) {
     if (Array.isArray(v)) v.forEach((x) => h.append(k, x));
     else if (v !== undefined) h.set(k, v);
   }
   const conCuerpo = req.method !== 'GET' && req.method !== 'HEAD' && cuerpo && cuerpo.length > 0;
-  return new Request(ORIGEN + (req.url ?? '/'), { method: req.method, headers: h, body: conCuerpo ? new Uint8Array(cuerpo) : undefined });
+  return new Request(ORIGEN + (req.url ?? '/'), { method: req.method, headers: h, body: conCuerpo ? new Uint8Array(cuerpo) : undefined, signal });
 }
 
 async function enviar(r: Response, res: ServerResponse) {
   const cab: Record<string, string> = { ...SEGURIDAD };
   r.headers.forEach((v, k) => (cab[k] = v));
+  // Respuestas a trozos (el asistente escribe según piensa): se envían tal cual llegan.
+  if (r.body && (r.headers.get('content-type') ?? '').includes('ndjson')) {
+    res.writeHead(r.status, { ...cab, 'X-Accel-Buffering': 'no' });
+    const lector = r.body.getReader();
+    res.on('close', () => void lector.cancel().catch(() => {}));
+    try {
+      for (;;) {
+        const { done, value } = await lector.read();
+        if (done) break;
+        res.write(value);
+      }
+    } catch {
+      /* la persona ha cerrado o pulsado «Parar» */
+    }
+    return res.end();
+  }
   const cuerpo = Buffer.from(await r.arrayBuffer());
   res.writeHead(r.status, { ...cab, 'Content-Length': String(cuerpo.length) });
   res.end(cuerpo);
@@ -165,6 +186,21 @@ export async function arrancar() {
 
   const cuentas = crearApiCuentas({ almacen, correo, origen: ORIGEN });
 
+  const claveClaude = env.ANTHROPIC_API_KEY?.trim();
+  const tope = Number(env.TOPE_GASTO_MES_USD);
+  const ia = crearApiIa({
+    almacen,
+    usuarioDe: cuentas.usuarioDe,
+    origen: ORIGEN,
+    cliente: claveClaude ? clienteClaude(claveClaude) : null,
+    topeGlobalUSD: Number.isFinite(tope) && tope >= 0 ? tope : 30,
+  });
+  console.log(claveClaude ? '[lector] IA de pago: activa' : '[lector] Sin ANTHROPIC_API_KEY: IA de pago apagada.');
+
+  const cfgStripe = configStripeDesdeEntorno(env);
+  const pagos = crearApiPagos({ almacen, usuarioDe: cuentas.usuarioDe, origen: ORIGEN, stripe: cfgStripe });
+  console.log(cfgStripe ? `[lector] Pagos: Stripe ${cfgStripe.clave.startsWith('sk_live_') ? 'REAL' : 'en modo prueba'}` : '[lector] Sin STRIPE_*: pagos apagados.');
+
   const servidor = createServer(async (req, res) => {
     try {
       // Detrás del proxy de Hostinger: siempre HTTPS.
@@ -174,9 +210,19 @@ export async function arrancar() {
       }
       const pathname = new URL(req.url ?? '/', ORIGEN).pathname;
       if (pathname.startsWith('/api/')) {
-        const cuerpo = await leerCuerpo(req);
+        const cuerpo = await leerCuerpo(req, pathname === '/api/ia/preguntar' ? MAX_CUERPO_PREGUNTA : MAX_CUERPO);
         if (cuerpo === null) return enviar(Response.json({ error: 'Petición demasiado grande.' }, { status: 413 }), res);
-        const r = (await cuentas.atender(aRequest(req, cuerpo))) ?? Response.json({ error: 'No existe.' }, { status: 404 });
+        // Si la persona cierra la página o pulsa «Parar», se corta la llamada a la IA (y se deja de pagar).
+        const corte = new AbortController();
+        res.on('close', () => {
+          if (!res.writableFinished) corte.abort();
+        });
+        const peticion = aRequest(req, cuerpo, corte.signal);
+        const r =
+          (await cuentas.atender(peticion)) ??
+          (await ia.atender(peticion)) ??
+          (await pagos.atender(peticion)) ??
+          Response.json({ error: 'No existe.' }, { status: 404 });
         return enviar(r, res);
       }
       if (req.method !== 'GET' && req.method !== 'HEAD') {

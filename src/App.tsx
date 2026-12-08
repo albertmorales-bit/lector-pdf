@@ -6,8 +6,15 @@ import { closePdf, documentTitle, openPdf, PdfOpenError } from './lib/pdf';
 import { loadTheme, nextTheme, saveTheme, type Theme } from './lib/prefs';
 import { Library } from './components/Library';
 import { Reader } from './components/Reader';
+import { PaginaCuenta, rutaDesdeHash, type RutaCuenta } from './components/Cuenta';
+import { WEB_MODE } from './lib/webApi';
 
 const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB: por encima el navegador probablemente no pueda con él
+
+/** Pantallas de cuenta (#/precios, #/entrar, #/cuenta): solo en la versión web con servidor. */
+function cuentaFromHash(): RutaCuenta | null {
+  return WEB_MODE ? rutaDesdeHash(window.location.hash) : null;
+}
 
 function bookFromHash(): string | null {
   const m = /^#\/libro\/([a-f0-9]{64})$/.exec(window.location.hash);
@@ -16,10 +23,16 @@ function bookFromHash(): string | null {
 
 export function App() {
   const [bookId, setBookId] = useState<string | null>(bookFromHash);
+  const [cuenta, setCuenta] = useState<RutaCuenta | null>(cuentaFromHash);
   const [theme, setTheme] = useState<Theme>(loadTheme);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+
+  // Las pantallas de cuenta también se ven en el móvil (el resto de Lector es para ordenador).
+  useEffect(() => {
+    document.body.classList.toggle('pagina-cuenta', cuenta !== null);
+  }, [cuenta]);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -27,7 +40,10 @@ export function App() {
   }, [theme]);
 
   useEffect(() => {
-    const onHash = () => setBookId(bookFromHash());
+    const onHash = () => {
+      setBookId(bookFromHash());
+      setCuenta(cuentaFromHash());
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -124,7 +140,9 @@ export function App() {
 
   return (
     <>
-      {bookId ? (
+      {cuenta ? (
+        <PaginaCuenta ruta={cuenta} />
+      ) : bookId ? (
         <Reader key={bookId} bookId={bookId} theme={theme} onCycleTheme={cycleTheme} onExit={exit} />
       ) : (
         <Library busy={busy} error={error} onFiles={onFiles} onOpen={open} />
