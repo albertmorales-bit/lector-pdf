@@ -132,6 +132,9 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
           ))}
         </div>
       )}
+      {engine === 'gemini' && engines?.gemini && (
+        <p className="ask-privacy muted">Gratis con Gemini. A cambio, Google puede usar el texto que envías para mejorar sus productos.</p>
+      )}
 
       {none && (
         <div className="notice">

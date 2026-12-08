@@ -1,10 +1,10 @@
-/* Lector — estilos. Paleta y tipografía de Kalculia (menta, verde bosque, amarillo),
+/* Lector — estilos. Paleta menta, verde bosque y amarillo,
    en versión tranquila: mucho aire, una sola sombra dura en los botones principales.
    Pensado solo para ordenador. */
 
 :root,
 [data-theme='light'] {
-  --bg: #c6f0dc; /* menta Kalculia: fondo detrás de las páginas */
+  --bg: #c6f0dc; /* menta: fondo detrás de las páginas */
   --surface: #ffffff;
   --surface-2: #e4f7ee;
   --ink: #08372b; /* verde bosque: tinta */
@@ -154,7 +154,7 @@ code {
   font-size: 0.92em;
 }
 
-/* Botones: el principal en tinta con sombra dura que se hunde al pulsar (gesto Kalculia) */
+/* Botones: el principal en tinta con sombra dura que se hunde al pulsar */
 .btn {
   display: inline-flex;
   align-items: center;

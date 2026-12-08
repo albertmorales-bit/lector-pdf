@@ -51,3 +51,7 @@ Decisiones y análisis de mejoras: `MEJORAS.md`.
 5. ✅ Exportación a Markdown y copia de seguridad completa (.json, con o sin los PDF) con restauración desde la biblioteca.
 
 Solo para ordenador: por debajo de 760 px se muestra un aviso.
+
+## Licencia
+
+Código bajo licencia MIT (ver `LICENSE`). Las fuentes Anybody y Onest van con su propia licencia SIL OFL 1.1 (`src/assets/fonts/OFL-*.txt`).
