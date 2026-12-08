@@ -1,13 +1,14 @@
 // Raíz de la app: decide si se ve la biblioteca o un libro (según la dirección #/libro/<id>),
 // gestiona el tema y la apertura de archivos (botón o arrastrar y soltar).
 import { useCallback, useEffect, useState } from 'react';
-import { fileHash, requestPersistence, saveBook } from './lib/db';
+import { fileHash, getBook, listBooks, requestPersistence, saveBook } from './lib/db';
 import { closePdf, documentTitle, openPdf, PdfOpenError } from './lib/pdf';
 import { loadTheme, nextTheme, saveTheme, type Theme } from './lib/prefs';
 import { Library } from './components/Library';
 import { Reader } from './components/Reader';
 import { PaginaCuenta, rutaDesdeHash, type RutaCuenta } from './components/Cuenta';
 import { WEB_MODE } from './lib/webApi';
+import { avisoLimiteLibros, limiteDeLibros } from './lib/cuenta';
 
 const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB: por encima el navegador probablemente no pueda con él
 
@@ -77,6 +78,14 @@ export function App() {
       try {
         const buffer = await file.arrayBuffer();
         const id = await fileHash(buffer);
+        // Plan Gratis de la web: hasta N libros. Volver a abrir uno que ya está no cuenta.
+        if (WEB_MODE && !(await getBook(id))) {
+          const max = await limiteDeLibros();
+          if (max !== null && (await listBooks()).length >= max) {
+            setError(avisoLimiteLibros(max));
+            return;
+          }
+        }
         const doc = await openPdf(buffer);
         const title = await documentTitle(doc, file.name);
         const pageCount = doc.numPages;

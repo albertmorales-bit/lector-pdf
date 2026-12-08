@@ -27,5 +27,7 @@ describe('condiciones.html al día con los planes', () => {
     expect(html).toContain(fila('Preguntas rápidas', 'preguntar-rapida'));
     expect(html).toContain(fila('Preguntas a fondo', 'preguntar-fondo'));
     expect(html).toContain(fila('Traducciones con IA', 'traducir'));
+    const libros = (['gratis', 'plus', 'pro'] as const).map((id) => `<td>${PLANES[id].maxLibros ?? 'Sin límite'}</td>`).join('');
+    expect(html).toContain(`<tr><td>Libros en la biblioteca</td>${libros}</tr>`);
   });
 });

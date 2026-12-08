@@ -391,6 +391,16 @@ code {
   color: var(--ink-2);
 }
 
+.lib-cupo {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+
+.lib-cupo.is-lleno {
+  color: var(--ink);
+  font-weight: 600;
+}
+
 .lib-list ul {
   margin: 0;
   padding: 0;
@@ -2530,8 +2540,37 @@ code {
   }
 }
 
-.cta-plan.is-dest {
+.cta-plan.is-gratis {
+  border-style: dashed;
+  background: transparent;
+}
+
+.cta-plan.is-plus {
   border-color: var(--ink);
+}
+
+/* Pro: la tarjeta en tinta, para que el salto se vea de lejos. */
+.cta-plan.is-pro {
+  --muted: color-mix(in srgb, var(--surface) 72%, transparent);
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--surface);
+}
+
+.cta-plan.is-pro .cta-lista li::before {
+  background: var(--sun);
+  color: var(--sun-ink);
+}
+
+.cta-plan.is-pro .cta-plan-btn {
+  background: var(--sun);
+  color: var(--sun-ink);
+  box-shadow: 0 3px 0 rgb(0 0 0 / 0.35);
+}
+
+.cta-chip.is-pro {
+  background: var(--sun);
+  color: var(--sun-ink);
 }
 
 .cta-plan-arriba {
@@ -2608,9 +2647,107 @@ code {
   font-weight: 700;
 }
 
+.cta-lista li.is-no {
+  color: var(--muted);
+}
+
+.cta-lista li.is-no::before {
+  content: '✕';
+  background: transparent;
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
+}
+
+.cta-veces {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 99px;
+  background: var(--sun);
+  color: var(--sun-ink);
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.6;
+  vertical-align: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
 .cta-plan-btn {
   width: 100%;
   min-height: 46px;
+}
+
+.cta-compara {
+  max-width: 820px;
+  margin: 48px auto 0;
+}
+
+.cta-compara h2 {
+  margin: 0 0 14px;
+  text-align: center;
+  font-family: var(--display);
+  font-weight: 900;
+  font-stretch: 80%;
+  font-size: 30px;
+}
+
+.cta-compara-caja {
+  overflow-x: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: 16px;
+  background: var(--surface);
+}
+
+.cta-compara table {
+  width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.cta-compara th,
+.cta-compara td {
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  text-align: center;
+}
+
+.cta-compara tr:last-child th,
+.cta-compara tr:last-child td {
+  border-bottom: 0;
+}
+
+.cta-compara tbody th {
+  text-align: left;
+  font-weight: 500;
+}
+
+.cta-compara thead th {
+  font-family: var(--display);
+  font-weight: 900;
+  font-stretch: 80%;
+  font-size: 18px;
+}
+
+.cta-compara td {
+  font-weight: 700;
+}
+
+.cta-compara .is-pro {
+  background: var(--accent-soft);
+}
+
+.cta-compara td.is-no {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }
 
 .cta-garantias {
@@ -2854,5 +2991,15 @@ code {
 
   .cta-periodo button {
     min-height: 44px;
+  }
+
+  .cta-compara th,
+  .cta-compara td {
+    padding: 10px 8px;
+    font-size: 14px;
+  }
+
+  .cta-compara thead th {
+    font-size: 15px;
   }
 }

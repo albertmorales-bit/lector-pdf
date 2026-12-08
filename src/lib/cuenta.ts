@@ -1,6 +1,6 @@
 // Cuenta, plan y pagos desde la página: habla con /api/cuenta/* y /api/pago/* del servidor
 // (server/cuentas.ts y server/pagos.ts). Solo existe en la versión web con servidor propio.
-import type { PlanId } from '../../server/planes';
+import { PLANES, type PlanId } from '../../server/planes';
 
 export interface Cupo {
   accion: 'preguntar-rapida' | 'preguntar-fondo' | 'traducir';
@@ -30,6 +30,19 @@ export function onCambioCuenta(cb: () => void): () => void {
 }
 
 let cache: Promise<Yo> | null = null;
+
+/** Libros que caben en la biblioteca con el plan de ahora (sin cuenta, el Gratis). null = sin límite. */
+export async function limiteDeLibros(): Promise<number | null> {
+  const yo = await quienSoy();
+  return PLANES[yo.conectado ? yo.plan : 'gratis']?.maxLibros ?? null;
+}
+
+export function avisoLimiteLibros(max: number): string {
+  return `En el plan Gratis caben ${max} libros. Quita uno de la biblioteca o pásate a Plus para tener libros sin límite.`;
+}
+
+/** ¿Este error es el del límite de libros? (Para ofrecer el enlace a los planes.) */
+export const esAvisoLimiteLibros = (msg: string | null) => !!msg && msg.startsWith('En el plan Gratis caben');
 
 /** Quién soy. Sin servidor (versión de escritorio) o sin conexión: «no conectado». */
 export function quienSoy(forzar = false): Promise<Yo> {

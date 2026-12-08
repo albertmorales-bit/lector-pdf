@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 import { GeminiKeyForm } from './GeminiKeyForm';
 import { WEB_MODE } from '../lib/webApi';
 import { BarraCuenta } from './Cuenta';
+import { esAvisoLimiteLibros, limiteDeLibros, onCambioCuenta } from '../lib/cuenta';
 
 interface Props {
   busy: string | null;
@@ -47,6 +48,15 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
 
   useEffect(() => {
     refresh();
+  }, []);
+
+  // Límite de libros del plan (solo en la web; sin límite, null).
+  const [maxLibros, setMaxLibros] = useState<number | null>(null);
+  useEffect(() => {
+    if (!WEB_MODE) return;
+    const leer = () => void limiteDeLibros().then(setMaxLibros);
+    leer();
+    return onCambioCuenta(leer);
   }, []);
 
   const remove = async (b: BookRecord) => {
@@ -151,12 +161,23 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
       {error && (
         <p className="notice" role="alert">
           {error}
+          {esAvisoLimiteLibros(error) && (
+            <>
+              {' '}
+              <a href="#/precios">Ver planes</a>
+            </>
+          )}
         </p>
       )}
 
       {books && books.length > 0 && (
         <section className="lib-list" aria-label="Libros recientes">
           <h2>Recientes</h2>
+          {maxLibros !== null && (
+            <p className={'muted lib-cupo' + (books.length >= maxLibros ? ' is-lleno' : '')}>
+              {books.length > maxLibros ? `Tienes ${books.length} libros; en el plan Gratis caben ${maxLibros}` : `${books.length} de ${maxLibros} libros del plan Gratis`} · <a href="#/precios">Libros sin límite con Plus</a>
+            </p>
+          )}
           <ul>
             {books.map((b) => {
               const pct = b.pageCount > 0 && b.position ? Math.round(((b.position.page + b.position.fraction) / b.pageCount) * 100) : 0;

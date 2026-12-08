@@ -24,6 +24,7 @@ import { Icon } from './Icon';
 import { GeminiKeyForm } from './GeminiKeyForm';
 import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
 import { recordarVuelta } from '../lib/cuenta';
+import { PLANES } from '../../server/planes';
 
 export interface AskSeed {
   text: string;
@@ -369,8 +370,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       {ready === false && mode !== 'gratis' && WEB_MODE && (
         <div className="notice">
           <p>
-            <strong>Entra en tu cuenta para preguntar sin poner ninguna clave.</strong> El plan Gratis incluye {''}
-            10 preguntas rápidas al mes; Plus y Pro, muchas más y las preguntas a fondo.
+            <strong>Entra en tu cuenta para preguntar sin poner ninguna clave.</strong> El plan Gratis incluye {PLANES.gratis.limites['preguntar-rapida']} preguntas rápidas al mes; Plus y Pro, muchas más y las preguntas a fondo.
           </p>
           <p className="ask-cta">
             <a className="btn btn-sm btn-ink" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>

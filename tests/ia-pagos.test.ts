@@ -86,7 +86,7 @@ describe('IA de pago: cupos y cobro', () => {
 
   it('al agotar el cupo se para y no llama a la IA', async () => {
     const m = await montarIa();
-    for (let i = 0; i < 10; i++) expect((await m.pregunta('rapida')).status).toBe(200);
+    for (let i = 0; i < 3; i++) expect((await m.pregunta('rapida')).status).toBe(200);
     const r = await m.pregunta('rapida');
     expect(r.status).toBe(402);
     expect((await r.json()).motivo).toBe('cupo-agotado');
@@ -94,9 +94,9 @@ describe('IA de pago: cupos y cobro', () => {
 
   it('dos peticiones a la vez no pasan del límite', async () => {
     const m = await montarIa();
-    const rs = await Promise.all(Array.from({ length: 14 }, () => m.pregunta('rapida')));
-    expect(rs.filter((r) => r.status === 200).length).toBe(10);
-    expect((await m.almacen.uso(m.ana.id, m.mes)).veces['preguntar-rapida']).toBe(10);
+    const rs = await Promise.all(Array.from({ length: 8 }, () => m.pregunta('rapida')));
+    expect(rs.filter((r) => r.status === 200).length).toBe(3);
+    expect((await m.almacen.uso(m.ana.id, m.mes)).veces['preguntar-rapida']).toBe(3);
   });
 
   it('con suscripción Plus activa, «A fondo» sí entra y cuenta en el periodo pagado', async () => {

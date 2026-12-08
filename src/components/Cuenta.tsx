@@ -86,19 +86,63 @@ export function BarraCuenta({ onBiblioteca }: { onBiblioteca?: () => void }) {
 const LEMA: Record<PlanId, string> = {
   gratis: 'Para leer y probar la IA.',
   plus: 'Para leer a diario con la IA a mano.',
-  pro: 'Para estudiar con libros largos.',
+  pro: 'Para estudiar sin mirar el cupo.',
 };
 
-function ventajas(id: PlanId): string[] {
+interface Ventaja {
+  texto: string;
+  /** false = no lo incluye (se pinta con ✕). */
+  si: boolean;
+  /** Cuántas veces más que el plan anterior (p. ej. «×100»). */
+  veces?: string;
+}
+
+/** «×100», «×3,3»: cuántas veces más que el plan anterior. Nada si no hay con qué comparar. */
+function veces(a: number, b: number): string | undefined {
+  if (!(a > 0) || !(b > 0) || a <= b) return undefined;
+  const r = a / b;
+  return `×${Number.isInteger(r) ? miles(r) : r.toLocaleString('es-ES', { maximumFractionDigits: 1 })}`;
+}
+
+function ventajas(id: PlanId): Ventaja[] {
   const l = PLANES[id].limites;
-  const n = miles;
+  const antes = id === 'pro' ? PLANES.plus.limites : PLANES.gratis.limites;
+  const max = PLANES[id].maxLibros;
+  if (id === 'gratis') {
+    return [
+      { texto: 'Leer, subrayar, notas, cuaderno y vocabulario', si: true },
+      { texto: `Hasta ${max ?? 0} libros en la biblioteca`, si: true },
+      { texto: `${miles(l['preguntar-rapida'])} preguntas rápidas al mes`, si: true },
+      { texto: `${miles(l.traducir)} traducciones con IA al mes`, si: true },
+      { texto: 'Preguntas a fondo', si: false },
+      { texto: 'Biblioteca sin límite', si: false },
+    ];
+  }
   return [
-    id === 'gratis' ? 'Lector, subrayados, cuaderno y vocabulario' : 'Todo lo del plan Gratis',
-    `${n(l['preguntar-rapida'])} preguntas rápidas al mes`,
-    l['preguntar-fondo'] > 0 ? `${n(l['preguntar-fondo'])} preguntas a fondo al mes` : 'Sin preguntas a fondo',
-    `${n(l.traducir)} traducciones con IA al mes`,
+    { texto: id === 'pro' ? 'Todo lo del plan Plus' : 'Todo lo del plan Gratis', si: true },
+    { texto: 'Libros sin límite', si: true },
+    { texto: `${miles(l['preguntar-rapida'])} preguntas rápidas al mes`, si: true, veces: veces(l['preguntar-rapida'], antes['preguntar-rapida']) },
+    { texto: `${miles(l['preguntar-fondo'])} preguntas a fondo al mes`, si: true, veces: veces(l['preguntar-fondo'], antes['preguntar-fondo']) },
+    { texto: `${miles(l.traducir)} traducciones con IA al mes`, si: true, veces: veces(l.traducir, antes.traducir) },
   ];
 }
+
+/** Celda de la tabla comparativa: número, «Sin límite», ✓ o ✕. */
+function celda(v: number | boolean | null): string {
+  if (v === true || v === null) return v === null ? 'Sin límite' : '✓';
+  if (v === false || v === 0) return '✕';
+  return miles(v);
+}
+
+const FILAS: { nombre: string; valor: (id: PlanId) => number | boolean | null }[] = [
+  { nombre: 'Leer, subrayar, notas y cuaderno', valor: () => true },
+  { nombre: 'Vocabulario con repaso', valor: () => true },
+  { nombre: 'IA con tu propia clave de Gemini', valor: () => true },
+  { nombre: 'Libros en la biblioteca', valor: (id) => PLANES[id].maxLibros },
+  { nombre: 'Preguntas rápidas al mes', valor: (id) => PLANES[id].limites['preguntar-rapida'] },
+  { nombre: 'Preguntas a fondo al mes', valor: (id) => PLANES[id].limites['preguntar-fondo'] },
+  { nombre: 'Traducciones con IA al mes', valor: (id) => PLANES[id].limites.traducir },
+];
 
 function Precios() {
   const [yo] = useYo();
@@ -140,7 +184,7 @@ function Precios() {
     <main className="cta-pagina">
       <header className="cta-cab">
         <h1>Elige tu plan</h1>
-        <p className="muted">Leer es gratis siempre y solo pagas si quieres más IA.</p>
+        <p className="muted">Leer es gratis siempre. Pagando tienes libros sin límite y muchísima más IA.</p>
         <div className="cta-periodo" role="radiogroup" aria-label="Forma de pago">
           <button role="radio" aria-checked={periodo === 'anual'} className={periodo === 'anual' ? 'is-on' : ''} onClick={() => setPeriodo('anual')}>
             Anual <span className="cta-ahorro">−30 %</span>
@@ -164,10 +208,11 @@ function Precios() {
           const alMes = id === 'gratis' ? 0 : anual ? Math.round(p.precioAnualCent! / 12) : (p.precioMesCent ?? 0);
           const esActual = actual === id;
           return (
-            <article key={id} className={'cta-plan' + (id === 'plus' ? ' is-dest' : '')}>
+            <article key={id} className={`cta-plan is-${id}`}>
               <div className="cta-plan-arriba">
                 <h2>{p.nombre}</h2>
-                {id === 'plus' && <span className="cta-chip">Recomendado</span>}
+                {id === 'plus' && !esActual && <span className="cta-chip">Recomendado</span>}
+                {id === 'pro' && !esActual && <span className="cta-chip is-pro">El más completo</span>}
                 {esActual && <span className="cta-chip is-actual">Tu plan</span>}
               </div>
               <p className="muted cta-lema">{LEMA[id]}</p>
@@ -180,11 +225,18 @@ function Precios() {
               </p>
               <ul className="cta-lista">
                 {ventajas(id).map((v) => (
-                  <li key={v}>{v}</li>
+                  <li key={v.texto} className={v.si ? undefined : 'is-no'}>
+                    {v.texto}
+                    {v.veces && (
+                      <span className="cta-veces" title={`${v.veces.slice(1)} veces más que el plan ${id === 'pro' ? 'Plus' : 'Gratis'}`}>
+                        {v.veces}
+                      </span>
+                    )}
+                  </li>
                 ))}
               </ul>
               <button
-                className={'btn' + (id === 'plus' ? ' btn-ink' : '') + ' cta-plan-btn'}
+                className={'btn' + (id === 'gratis' ? '' : ' btn-ink') + ' cta-plan-btn'}
                 onClick={() => void elegir(id)}
                 disabled={ocupado !== null || (esActual && id === 'gratis')}
               >
@@ -194,6 +246,41 @@ function Precios() {
           );
         })}
       </div>
+
+      <section className="cta-compara" aria-labelledby="compara-titulo">
+        <h2 id="compara-titulo">Compara los planes</h2>
+        <div className="cta-compara-caja">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">
+                  <span className="sr-only">Qué incluye</span>
+                </th>
+                {ORDEN_PLANES.map((id) => (
+                  <th scope="col" key={id} className={`is-${id}`}>
+                    {PLANES[id].nombre}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {FILAS.map((f) => (
+                <tr key={f.nombre}>
+                  <th scope="row">{f.nombre}</th>
+                  {ORDEN_PLANES.map((id) => {
+                    const c = celda(f.valor(id));
+                    return (
+                      <td key={id} className={`is-${id}` + (c === '✕' ? ' is-no' : '')}>
+                        {c === '✕' ? <span aria-label="No incluido">✕</span> : c === '✓' ? <span aria-label="Incluido">✓</span> : c}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <p className="cta-garantias muted">
         <span>✓ Cancela cuando quieras</span>
@@ -218,6 +305,10 @@ function Precios() {
         <details>
           <summary>¿Puedo cancelar cuando quiera?</summary>
           <p>Sí, desde «Mi cuenta». Mantienes el plan hasta el final del periodo pagado y después vuelves al plan Gratis.</p>
+        </details>
+        <details>
+          <summary>Si cancelo y tengo más de {PLANES.gratis.maxLibros} libros, ¿los pierdo?</summary>
+          <p>No. Siguen en tu biblioteca y puedes leerlos como siempre. Solo no podrás añadir otro hasta que tengas menos de {PLANES.gratis.maxLibros} o vuelvas a un plan de pago.</p>
         </details>
       </section>
       <PieLegal />

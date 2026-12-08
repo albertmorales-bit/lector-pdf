@@ -5,6 +5,8 @@
 // Precios decididos por Albert el 08-12-2026: Plus 4,99 €/mes y Pro 9,99 €/mes, con un 30 % menos
 // pagando el año (3,49 € y 6,99 € al mes). Los cupos y topes de gasto se ajustaron ese día para que
 // el pago anual, una vez quitados IVA (21 %) y comisión de Stripe, siga cubriendo el gasto máximo en IA.
+// Ese mismo día pidió que la diferencia entre planes fuera mucho mayor: Gratis se queda en 3 preguntas,
+// 20 traducciones y 3 libros en la biblioteca; los planes de pago, sin límite de libros.
 // Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
 
 import type { AskMode } from './comun.ts';
@@ -28,6 +30,8 @@ export interface Plan {
   /** Tope interno de gasto en IA al mes por persona, en dólares (lo que cobra el proveedor).
    * Salvavidas por si alguien manda siempre textos enormes; debe quedar por debajo del precio. */
   topeCosteUSD: number;
+  /** Libros que caben en la biblioteca. null = sin límite. Lo aplica la página (los libros no salen del navegador). */
+  maxLibros: number | null;
 }
 
 export const PLANES: Record<PlanId, Plan> = {
@@ -36,9 +40,10 @@ export const PLANES: Record<PlanId, Plan> = {
     nombre: 'Gratis',
     precioMesCent: 0,
     precioAnualCent: 0,
-    // Unas pocas preguntas de Claude para que se note la diferencia; Gemini con clave propia, sin límite.
-    limites: { 'preguntar-rapida': 10, 'preguntar-fondo': 0, traducir: 50 },
-    topeCosteUSD: 0.25,
+    // Lo justo para probar la IA de Lector; Gemini con clave propia, sin límite.
+    limites: { 'preguntar-rapida': 3, 'preguntar-fondo': 0, traducir: 20 },
+    topeCosteUSD: 0.1,
+    maxLibros: 3,
   },
   plus: {
     id: 'plus',
@@ -47,6 +52,7 @@ export const PLANES: Record<PlanId, Plan> = {
     precioAnualCent: 4188, // 3,49 € al mes
     limites: { 'preguntar-rapida': 300, 'preguntar-fondo': 15, traducir: 2000 },
     topeCosteUSD: 2,
+    maxLibros: null,
   },
   pro: {
     id: 'pro',
@@ -55,6 +61,7 @@ export const PLANES: Record<PlanId, Plan> = {
     precioAnualCent: 8388, // 6,99 € al mes
     limites: { 'preguntar-rapida': 1000, 'preguntar-fondo': 50, traducir: 10000 },
     topeCosteUSD: 5,
+    maxLibros: null,
   },
 };
 
@@ -235,7 +242,8 @@ function fechaCorta(iso: string): string {
 /** Mensaje claro para cuando algo no se puede hacer. */
 export function mensajeBloqueo(r: Extract<Resultado, { ok: false }>): string {
   const que = NOMBRE_ACCION[r.accion];
-  const mejora = r.mejora ? ` Con el plan ${PLANES[r.mejora].nombre} tienes ${PLANES[r.mejora].limites[r.accion]} al mes.` : '';
+  const cupo = r.mejora ? PLANES[r.mejora].limites[r.accion].toLocaleString('es-ES', { useGrouping: 'always' } as Intl.NumberFormatOptions) : '';
+  const mejora = r.mejora ? ` Con el plan ${PLANES[r.mejora].nombre} tienes ${cupo} al mes.` : '';
   const cuando = fechaCorta(r.renuevaEl);
   switch (r.motivo) {
     case 'no-incluido':

@@ -46,6 +46,16 @@ describe('definición de planes (coherencia)', () => {
     expect(PLANES.gratis.precioMesCent).toBe(0);
   });
 
+  it('libros: Gratis con un límite pequeño y los de pago sin límite; cada plan da más que el anterior', () => {
+    expect(Number.isInteger(PLANES.gratis.maxLibros) && PLANES.gratis.maxLibros! > 0).toBe(true);
+    expect(PLANES.plus.maxLibros).toBeNull();
+    expect(PLANES.pro.maxLibros).toBeNull();
+    for (const a of acciones) {
+      expect(PLANES.plus.limites[a]).toBeGreaterThan(PLANES.gratis.limites[a]);
+      expect(PLANES.pro.limites[a]).toBeGreaterThan(PLANES.plus.limites[a]);
+    }
+  });
+
   it('si un plan ya tiene precio, el tope de gasto en IA queda por debajo (aprox. 1 $ ≈ 1 €)', () => {
     for (const p of Object.values(PLANES)) {
       if (p.precioMesCent) expect(p.topeCosteUSD * 100).toBeLessThan(p.precioMesCent);
@@ -139,13 +149,13 @@ describe('periodo en el que se cuenta el uso', () => {
 
 describe('comprobar uso', () => {
   it('deja pasar y dice cuántas quedan', () => {
-    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 3 }, costeUSD: 0.01 } })).toEqual({ ok: true, quedan: 7 });
+    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 1 }, costeUSD: 0.01 } })).toEqual({ ok: true, quedan: 2 });
   });
 
-  it('en el límite justo, bloquea (la última permitida es la 10.ª)', () => {
-    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 9 }, costeUSD: 0 } })).toEqual({ ok: true, quedan: 1 });
-    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 10 }, costeUSD: 0 } });
-    expect(r).toMatchObject({ ok: false, motivo: 'cupo-agotado', limite: 10, usado: 10, mejora: 'plus' });
+  it('en el límite justo, bloquea (la última permitida es la 3.ª)', () => {
+    expect(comprobar({ uso: { veces: { 'preguntar-rapida': 2 }, costeUSD: 0 } })).toEqual({ ok: true, quedan: 1 });
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 3 }, costeUSD: 0 } });
+    expect(r).toMatchObject({ ok: false, motivo: 'cupo-agotado', limite: 3, usado: 3, mejora: 'plus' });
     expect(r.ok === false && r.renuevaEl).toBe('2027-01-01T00:00:00.000Z');
   });
 
@@ -159,7 +169,7 @@ describe('comprobar uso', () => {
   });
 
   it('tope de gasto por persona aunque le queden preguntas', () => {
-    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 2 }, costeUSD: 0.25 } });
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 2 }, costeUSD: 0.1 } });
     expect(r).toMatchObject({ ok: false, motivo: 'tope-coste' });
   });
 
@@ -190,7 +200,7 @@ describe('comprobar uso', () => {
 
 describe('mensajes para la persona', () => {
   it('cupo agotado: dice cuándo se renueva y qué ganaría', () => {
-    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 10 }, costeUSD: 0 } });
+    const r = comprobar({ uso: { veces: { 'preguntar-rapida': 3 }, costeUSD: 0 } });
     if (r.ok) throw new Error('debería bloquear');
     expect(mensajeBloqueo(r)).toBe('Has usado tus preguntas rápidas de este mes; se renuevan el 1 de enero. Con el plan Plus tienes 300 al mes.');
   });
@@ -199,6 +209,13 @@ describe('mensajes para la persona', () => {
     const r = comprobar({ accion: 'preguntar-fondo' });
     if (r.ok) throw new Error('debería bloquear');
     expect(mensajeBloqueo(r)).toBe('Las preguntas a fondo no entran en el plan Gratis. Con el plan Plus tienes 15 al mes.');
+  });
+
+  it('cifras con punto de miles (2.000, no 2000)', () => {
+    const r = comprobar({ accion: 'traducir', uso: { veces: { traducir: PLANES.gratis.limites.traducir }, costeUSD: 0 } });
+    if (r.ok) throw new Error('debería bloquear');
+    expect(mensajeBloqueo(r)).toContain(`tienes ${PLANES.plus.limites.traducir.toLocaleString('es-ES', { useGrouping: 'always' } as Intl.NumberFormatOptions)} al mes`);
+    expect(mensajeBloqueo(r)).toMatch(/\d\.\d{3} al mes/);
   });
 
   it('tope global: ofrece la alternativa gratuita', () => {
