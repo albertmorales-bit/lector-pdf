@@ -134,9 +134,18 @@ export async function arrancar() {
   const cfgDb = configMysqlDesdeEntorno(env);
   if (cfgDb) {
     const db = new AlmacenMysql(cfgDb);
-    await db.prepararTablas();
+    // Si MySQL falla al arrancar, la web sigue funcionando: solo las cuentas dan error
+    // (mensaje claro, sin detalles) y se reintenta cada minuto hasta que conecte.
+    const preparar = () =>
+      db.prepararTablas().then(
+        () => console.log('[lector] Base de datos: MySQL conectada'),
+        (e) => {
+          console.error('[lector] MySQL no disponible, reintento en 60 s:', e?.message ?? e);
+          setTimeout(preparar, 60_000).unref();
+        },
+      );
+    await preparar();
     almacen = db;
-    console.log('[lector] Base de datos: MySQL');
   } else {
     almacen = new AlmacenMemoria();
     console.warn('[lector] Sin DB_*: cuentas en memoria (se pierden al reiniciar).');
