@@ -251,9 +251,9 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
 
       {WEB_MODE && (
         <section className="lib-backup" aria-label="Inteligencia artificial">
-          <h2>Opción avanzada: IA gratis con tu clave de Gemini</h2>
+          <h2>IA gratis con tu clave de Gemini</h2>
           <p className="muted">
-            Con tu <a href="#/entrar">cuenta</a> tienes preguntas y traducciones con IA sin poner nada. Si prefieres no tener cupo, pega aquí tu propia clave gratuita de Gemini: se guarda solo en este navegador y la copia de seguridad no la incluye.
+            En el plan Gratis, la IA funciona con tu propia clave gratuita de Gemini: pégala aquí. Se guarda solo en este navegador y la copia de seguridad no la incluye. Con <a href="#/precios">Plus o Pro</a> tienes preguntas y traducciones con IA sin poner nada.
           </p>
           <GeminiKeyForm />
         </section>

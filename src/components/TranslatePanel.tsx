@@ -151,7 +151,7 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
 
       {WEB_MODE && engines && !engines.gemini && !engines.claude && (
         <p className="muted">
-          Con tu <a href="#/entrar">cuenta</a> tienes traducciones con IA sin poner nada. También puedes usar tu propia clave gratuita de Gemini:
+          Con Plus o Pro tienes traducciones con IA sin poner nada (<a href="#/precios">ver planes</a>). En el plan Gratis, usa tu propia clave gratuita de Gemini o, si tu navegador lo trae, su traductor integrado:
         </p>
       )}
       {WEB_MODE && engines && !engines.gemini && !engines.claude && <GeminiKeyForm />}

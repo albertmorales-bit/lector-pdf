@@ -24,7 +24,6 @@ import { Icon } from './Icon';
 import { GeminiKeyForm } from './GeminiKeyForm';
 import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
 import { recordarVuelta } from '../lib/cuenta';
-import { PLANES } from '../../server/planes';
 
 export interface AskSeed {
   text: string;
@@ -223,7 +222,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
               ? 'Falta tu clave gratuita de Gemini: pégala arriba y pulsa «Guardar».'
               : 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
             : WEB_MODE
-              ? 'Entra en tu cuenta para preguntar en modo Rápido o A fondo.'
+              ? 'Los modos Rápido y A fondo vienen con Plus y Pro. En el plan Gratis, elige el modo Gratis y pega tu clave de Gemini.'
               : 'Falta la clave de Claude: crea lector-pdf/.env con ANTHROPIC_API_KEY=… y vuelve a arrancar el lector.',
         );
         return;
@@ -370,10 +369,13 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       {ready === false && mode !== 'gratis' && WEB_MODE && (
         <div className="notice">
           <p>
-            <strong>Entra en tu cuenta para preguntar sin poner ninguna clave.</strong> El plan Gratis incluye {PLANES.gratis.limites['preguntar-rapida']} preguntas rápidas al mes; Plus y Pro, muchas más y las preguntas a fondo.
+            <strong>Los modos Rápido y A fondo vienen con Plus y Pro</strong>, sin poner ninguna clave. Si ya tienes uno, entra en tu cuenta. En el plan Gratis, usa el modo Gratis con tu propia clave de Gemini.
           </p>
           <p className="ask-cta">
-            <a className="btn btn-sm btn-ink" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>
+            <button className="btn btn-sm btn-ink" onClick={() => setMode('gratis')}>
+              Usar mi clave de Gemini
+            </button>
+            <a className="btn btn-sm" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>
               Entrar
             </a>
             <a className="btn btn-sm" href="#/precios" onClick={() => recordarVuelta(window.location.hash)}>

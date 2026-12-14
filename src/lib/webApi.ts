@@ -1,5 +1,5 @@
 // Versión web (lector.kalculia.com). Dos caminos para la IA:
-//  - Con cuenta: Claude a través del servidor (/api/ia/*), contado según el plan (server/ia.ts).
+//  - Con cuenta Plus o Pro: Claude a través del servidor (/api/ia/*), contado según el plan (server/ia.ts).
 //  - Modo Gratis: Gemini directamente desde el navegador con la clave gratuita de cada persona,
 //    guardada solo en su navegador.
 // Para no tocar el resto de la app, se atienden aquí las mismas direcciones que atiende el
@@ -7,12 +7,14 @@
 import { askGemini, buildGeminiInput, GEMINI_MODEL } from '../../server/gemini';
 import { parseModelOutput, prepareTranslation, TRANSLATE_SYSTEM, ASK_SYSTEM, validateAsk, type AskBody, type TranslateRequest } from '../../server/comun';
 import { quienSoy } from './cuenta';
+import { PLANES, type Accion } from '../../server/planes';
 
 /** fetch original del navegador (sin este intermediario), para hablar con el servidor de verdad. */
 let nativo: typeof fetch = (...a) => fetch(...a);
 
-/** ¿Hay sesión? (Con sesión, los modos Rápido y A fondo y el traductor con Claude van por el servidor.) */
-const conCuenta = () => quienSoy().then((y) => y.conectado);
+/** ¿Hay sesión y el plan incluye esta acción? (Entonces Rápido/A fondo o el traductor con Claude van por el servidor.)
+ * Desde el 09-12-2026 el plan Gratis no incluye IA del servicio: solo cuenta Plus o Pro. */
+const conCuenta = (accion: Accion) => quienSoy().then((y) => y.conectado && (PLANES[y.plan]?.limites[accion] ?? 0) > 0);
 
 /** En la web publicada no hay servidor local: la IA va con la clave de cada persona. */
 // (En desarrollo se puede probar abriendo la app con ?modo=web en la dirección.)
@@ -108,7 +110,7 @@ function linkedController(outer?: AbortSignal | null, ms?: number): { ctrl: Abor
 
 async function handleTranslate(init?: RequestInit): Promise<Response> {
   const key = getGeminiKey();
-  if ((init?.method ?? 'GET').toUpperCase() === 'GET') return json(200, { claude: await conCuenta(), gemini: Boolean(key), model: '', geminiModel: GEMINI_MODEL });
+  if ((init?.method ?? 'GET').toUpperCase() === 'GET') return json(200, { claude: await conCuenta('traducir'), gemini: Boolean(key), model: '', geminiModel: GEMINI_MODEL });
   const body = bodyOf(init);
   if (!body || typeof body !== 'object') return json(400, { error: 'Petición no válida.' });
   const prep = prepareTranslation(body as TranslateRequest);
@@ -131,7 +133,7 @@ async function handleTranslate(init?: RequestInit): Promise<Response> {
 
 async function handleAsk(init?: RequestInit): Promise<Response> {
   const key = getGeminiKey();
-  if ((init?.method ?? 'GET').toUpperCase() === 'GET') return json(200, { claude: await conCuenta(), gemini: Boolean(key), models: { gratis: GEMINI_MODEL } });
+  if ((init?.method ?? 'GET').toUpperCase() === 'GET') return json(200, { claude: await conCuenta('preguntar-rapida'), gemini: Boolean(key), models: { gratis: GEMINI_MODEL } });
   const body = bodyOf(init);
   if (!body || typeof body !== 'object') return json(400, { error: 'Petición no válida o demasiado grande.' });
   const v = validateAsk(body as AskBody);

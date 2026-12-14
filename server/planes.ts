@@ -7,6 +7,9 @@
 // el pago anual, una vez quitados IVA (21 %) y comisión de Stripe, siga cubriendo el gasto máximo en IA.
 // Ese mismo día pidió que la diferencia entre planes fuera mucho mayor: Gratis se queda en 3 preguntas,
 // 20 traducciones y 3 libros en la biblioteca; los planes de pago, sin límite de libros.
+// El 09-12-2026 Gratis se quedó sin IA pagada por el servicio (las condiciones de Google no dejan
+// usar el Gemini gratuito del servicio con público de la UE y Albert no quiere gastar aún): con
+// Gratis, la IA va con la clave de Gemini de cada persona y se traduce con el traductor de Chrome.
 // Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
 
 import type { AskMode } from './comun.ts';
@@ -40,9 +43,9 @@ export const PLANES: Record<PlanId, Plan> = {
     nombre: 'Gratis',
     precioMesCent: 0,
     precioAnualCent: 0,
-    // Lo justo para probar la IA de Lector; Gemini con clave propia, sin límite.
-    limites: { 'preguntar-rapida': 3, 'preguntar-fondo': 0, traducir: 20 },
-    topeCosteUSD: 0.1,
+    // Sin IA pagada por el servicio; Gemini con clave propia, sin límite.
+    limites: { 'preguntar-rapida': 0, 'preguntar-fondo': 0, traducir: 0 },
+    topeCosteUSD: 0,
     maxLibros: 3,
   },
   plus: {

@@ -28,10 +28,14 @@ function clienteFalso(opts: { falla?: boolean; tras?: boolean } = {}): ClienteIA
   return c;
 }
 
-async function montarIa(opts: { cliente?: ClienteIA | null; tope?: number; conCuenta?: boolean } = {}) {
+async function montarIa(opts: { cliente?: ClienteIA | null; tope?: number; conCuenta?: boolean; plan?: 'gratis' | 'plus' } = {}) {
   const almacen = new AlmacenMemoria();
   const ahora = new Date('2026-12-15T10:00:00Z');
   const ana = await almacen.crearUsuario('ana@ejemplo.com', ahora);
+  // Por defecto, Plus pagado del 1 de diciembre al 1 de enero (el uso se cuenta desde el día 1, como «mes»).
+  if ((opts.plan ?? 'plus') === 'plus') {
+    await almacen.guardarSuscripcion(ana.id, { plan: 'plus', estado: 'active', periodoInicio: '2026-12-01T00:00:00Z', periodoFin: '2027-01-01T00:00:00Z', stripeId: 'sub_0' }, ahora);
+  }
   const cliente = opts.cliente === undefined ? clienteFalso() : opts.cliente;
   const api = crearApiIa({
     almacen,
@@ -60,7 +64,18 @@ describe('IA de pago: cupos y cobro', () => {
     expect((await m2.post('/api/ia/preguntar', {}, 'https://otra.web')).status).toBe(403);
   });
 
-  it('plan Gratis: la pregunta rápida funciona, se cuenta y se apunta su coste', async () => {
+  it('plan Gratis: sin IA del servicio; ni pregunta ni traduce, propone Plus y no llama a la IA', async () => {
+    const m = await montarIa({ plan: 'gratis' });
+    for (const r of [await m.pregunta('rapida'), await m.post('/api/ia/traducir', { text: 'fortune' })]) {
+      expect(r.status).toBe(402);
+      const j = await r.json();
+      expect(j.motivo).toBe('no-incluido');
+      expect(j.mejora).toBe('plus');
+    }
+    expect((m.cliente as ReturnType<typeof clienteFalso>).llamadas).toBe(0);
+  });
+
+  it('plan Plus: la pregunta rápida funciona, se cuenta y se apunta su coste', async () => {
     const m = await montarIa();
     const r = await m.pregunta('rapida');
     expect(r.status).toBe(200);
@@ -75,7 +90,7 @@ describe('IA de pago: cupos y cobro', () => {
   });
 
   it('plan Gratis: «A fondo» no está incluido y propone Plus (402)', async () => {
-    const m = await montarIa();
+    const m = await montarIa({ plan: 'gratis' });
     const r = await m.pregunta('fondo');
     expect(r.status).toBe(402);
     const j = await r.json();
@@ -86,21 +101,21 @@ describe('IA de pago: cupos y cobro', () => {
 
   it('al agotar el cupo se para y no llama a la IA', async () => {
     const m = await montarIa();
-    for (let i = 0; i < 3; i++) expect((await m.pregunta('rapida')).status).toBe(200);
-    const r = await m.pregunta('rapida');
+    for (let i = 0; i < 15; i++) expect((await m.pregunta('fondo')).status).toBe(200);
+    const r = await m.pregunta('fondo');
     expect(r.status).toBe(402);
     expect((await r.json()).motivo).toBe('cupo-agotado');
   });
 
   it('dos peticiones a la vez no pasan del límite', async () => {
     const m = await montarIa();
-    const rs = await Promise.all(Array.from({ length: 8 }, () => m.pregunta('rapida')));
-    expect(rs.filter((r) => r.status === 200).length).toBe(3);
-    expect((await m.almacen.uso(m.ana.id, m.mes)).veces['preguntar-rapida']).toBe(3);
+    const rs = await Promise.all(Array.from({ length: 20 }, () => m.pregunta('fondo')));
+    expect(rs.filter((r) => r.status === 200).length).toBe(15);
+    expect((await m.almacen.uso(m.ana.id, m.mes)).veces['preguntar-fondo']).toBe(15);
   });
 
   it('con suscripción Plus activa, «A fondo» sí entra y cuenta en el periodo pagado', async () => {
-    const m = await montarIa();
+    const m = await montarIa({ plan: 'gratis' });
     await m.almacen.guardarSuscripcion(
       m.ana.id,
       { plan: 'plus', estado: 'active', periodoInicio: '2026-12-10T08:00:00Z', periodoFin: '2027-01-10T08:00:00Z', stripeId: 'sub_1' },

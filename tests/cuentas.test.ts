@@ -72,7 +72,7 @@ describe('entrar con enlace', () => {
 
     const yo = await (await m.get('/api/cuenta/yo', cookie)).json();
     expect(yo).toMatchObject({ conectado: true, email: 'ana@ejemplo.com', plan: 'gratis', planNombre: 'Gratis', renuevaEl: '2027-01-01T00:00:00.000Z' });
-    expect(yo.cupos).toContainEqual({ accion: 'preguntar-rapida', nombre: 'preguntas rápidas', limite: 3, usado: 0 });
+    expect(yo.cupos).toContainEqual({ accion: 'preguntar-rapida', nombre: 'preguntas rápidas', limite: 0, usado: 0 });
 
     const r3 = await m.post('/api/cuenta/salir', {}, { cookie });
     expect(r3.headers.get('set-cookie')).toContain('Max-Age=0');

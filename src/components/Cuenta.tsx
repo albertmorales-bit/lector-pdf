@@ -84,7 +84,7 @@ export function BarraCuenta({ onBiblioteca }: { onBiblioteca?: () => void }) {
 }
 
 const LEMA: Record<PlanId, string> = {
-  gratis: 'Para leer y probar la IA.',
+  gratis: 'Para leer, con la IA de tu propia clave.',
   plus: 'Para leer a diario con la IA a mano.',
   pro: 'Para estudiar sin mirar el cupo.',
 };
@@ -112,9 +112,8 @@ function ventajas(id: PlanId): Ventaja[] {
     return [
       { texto: 'Leer, subrayar, notas, cuaderno y vocabulario', si: true },
       { texto: `Hasta ${max ?? 0} libros en la biblioteca`, si: true },
-      { texto: `${miles(l['preguntar-rapida'])} preguntas rápidas al mes`, si: true },
-      { texto: `${miles(l.traducir)} traducciones con IA al mes`, si: true },
-      { texto: 'Preguntas a fondo', si: false },
+      { texto: 'IA con tu propia clave gratuita de Gemini', si: true },
+      { texto: 'Preguntas y traducciones con la IA de Lector', si: false },
       { texto: 'Biblioteca sin límite', si: false },
     ];
   }
@@ -184,7 +183,7 @@ function Precios() {
     <main className="cta-pagina">
       <header className="cta-cab">
         <h1>Elige tu plan</h1>
-        <p className="muted">Leer es gratis siempre. Pagando tienes libros sin límite y muchísima más IA.</p>
+        <p className="muted">Leer es gratis siempre. Pagando tienes libros sin límite y la IA de Lector sin poner ninguna clave.</p>
         <div className="cta-periodo" role="radiogroup" aria-label="Forma de pago">
           <button role="radio" aria-checked={periodo === 'anual'} className={periodo === 'anual' ? 'is-on' : ''} onClick={() => setPeriodo('anual')}>
             Anual <span className="cta-ahorro">−30 %</span>
@@ -515,7 +514,11 @@ function MiCuenta({ pagoOk }: { pagoOk: boolean }) {
         <div className="cta-plan-actual">
           <div>
             <p className="cta-plan-nom">{yo.planNombre}</p>
-            <p className="muted">Los cupos se renuevan el {fechaLarga(yo.renuevaEl)}</p>
+            <p className="muted">
+              {yo.plan === 'gratis'
+                ? 'La IA de Lector viene con Plus y Pro. Con el plan Gratis puedes usar tu propia clave de Gemini.'
+                : `Los cupos se renuevan el ${fechaLarga(yo.renuevaEl)}`}
+            </p>
           </div>
           {yo.plan === 'gratis' ? (
             <a className="btn btn-ink" href="#/precios">
@@ -527,7 +530,7 @@ function MiCuenta({ pagoOk }: { pagoOk: boolean }) {
             </button>
           )}
         </div>
-        <div className="cta-cupos">
+        <div className="cta-cupos" hidden={yo.plan === 'gratis'}>
           {yo.cupos.map((c) => {
             const pct = c.limite > 0 ? Math.min(1, Math.max(0, c.usado / c.limite)) : 1;
             const quedan = Math.max(0, c.limite - c.usado);
