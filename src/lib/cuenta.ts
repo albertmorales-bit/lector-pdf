@@ -128,3 +128,35 @@ export function fechaLarga(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? '' : d.toLocaleDateString('es-ES', { day: 'numeric', month: 'long', timeZone: 'Europe/Madrid' });
 }
+
+// ---------- Plan elegido antes de entrar ----------
+
+const PLAN_ELEGIDO = 'lector-pdf:plan-elegido';
+/** El plan elegido antes de entrar vale 30 min (el enlace del correo caduca a los 15). */
+const VIDA_PLAN_ELEGIDO_MS = 30 * 60_000;
+
+// Se guarda en localStorage y no en sessionStorage: el enlace del correo suele abrirse en otra
+// pestaña, que no ve el sessionStorage de la primera (pasó en la prueba del 14-12-2026).
+export function guardarPlanElegido(plan: 'plus' | 'pro', periodo: 'mes' | 'anual', ahora = Date.now()): void {
+  try {
+    localStorage.setItem(PLAN_ELEGIDO, JSON.stringify({ plan, periodo, t: ahora }));
+  } catch {
+    /* sin almacenamiento: tocará elegirlo otra vez */
+  }
+}
+
+/** Lee y borra el plan elegido. null si no hay, es raro o ha caducado. */
+export function tomarPlanElegido(ahora = Date.now()): { plan: 'plus' | 'pro'; periodo: 'mes' | 'anual' } | null {
+  let v: { plan?: unknown; periodo?: unknown; t?: unknown } | null = null;
+  try {
+    v = JSON.parse(localStorage.getItem(PLAN_ELEGIDO) ?? 'null');
+    localStorage.removeItem(PLAN_ELEGIDO);
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== 'object') return null;
+  const t = typeof v.t === 'number' && Number.isFinite(v.t) ? v.t : NaN;
+  if (!(ahora - t >= 0 && ahora - t < VIDA_PLAN_ELEGIDO_MS)) return null;
+  if ((v.plan !== 'plus' && v.plan !== 'pro') || (v.periodo !== 'mes' && v.periodo !== 'anual')) return null;
+  return { plan: v.plan, periodo: v.periodo };
+}

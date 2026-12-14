@@ -199,7 +199,7 @@ export async function arrancar() {
 
   const cfgStripe = configStripeDesdeEntorno(env);
   const pagos = crearApiPagos({ almacen, usuarioDe: cuentas.usuarioDe, origen: ORIGEN, stripe: cfgStripe });
-  console.log(cfgStripe ? `[lector] Pagos: Stripe ${cfgStripe.clave.startsWith('sk_live_') ? 'REAL' : 'en modo prueba'}` : '[lector] Sin STRIPE_*: pagos apagados.');
+  console.log(cfgStripe ? `[lector] Pagos: Stripe ${/^(sk|rk)_live_/.test(cfgStripe.clave) ? 'REAL' : 'en modo prueba'}` : '[lector] Sin STRIPE_*: pagos apagados.');
 
   const servidor = createServer(async (req, res) => {
     try {

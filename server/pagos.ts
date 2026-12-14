@@ -8,7 +8,7 @@
 //  3. POST /api/pago/portal → portal de Stripe (tarjeta, facturas, cambiar de plan, cancelar).
 //
 // Variables de entorno (panel de Hostinger, nunca en el código):
-//   STRIPE_SECRET_KEY        clave secreta (sk_test_… en pruebas, sk_live_… de verdad)
+//   STRIPE_SECRET_KEY        clave secreta o restringida (sk_/rk_test_… en pruebas, sk_/rk_live_… de verdad)
 //   STRIPE_WEBHOOK_SECRET    secreto del webhook (whsec_…)
 //   STRIPE_PRECIO_PLUS_MES, STRIPE_PRECIO_PLUS_ANUAL, STRIPE_PRECIO_PRO_MES, STRIPE_PRECIO_PRO_ANUAL
 //                            identificadores de precio (price_…) creados en Stripe

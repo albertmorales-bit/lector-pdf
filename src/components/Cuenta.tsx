@@ -7,12 +7,14 @@ import {
   confirmarEnlace,
   euros,
   fechaLarga,
+  guardarPlanElegido,
   irAlPortal,
   irAPagar,
   onCambioCuenta,
   pedirEnlace,
   quienSoy,
   salir,
+  tomarPlanElegido,
   vueltaPendiente,
   type Yo,
 } from '../lib/cuenta';
@@ -39,7 +41,6 @@ const ir = (hash: string) => {
 /** 1.000 con punto (por defecto, es-ES escribe 1000 sin separador). */
 const miles = (x: number) => x.toLocaleString('es-ES', { useGrouping: 'always' } as Intl.NumberFormatOptions);
 
-const PLAN_ELEGIDO = 'lector-pdf:plan-elegido';
 const AVISO_PAGO = 'lector-pdf:aviso-pago';
 
 function useYo(): [Yo | null, () => void] {
@@ -163,11 +164,7 @@ function Precios() {
     setError(null);
     if (id === 'gratis') return ir(yo?.conectado ? '#/' : '#/entrar');
     if (!yo?.conectado) {
-      try {
-        sessionStorage.setItem(PLAN_ELEGIDO, JSON.stringify({ plan: id, periodo }));
-      } catch {
-        /* sin almacenamiento: tocará elegirlo otra vez */
-      }
+      guardarPlanElegido(id, periodo);
       return ir('#/entrar');
     }
     setOcupado(id);
@@ -336,14 +333,8 @@ function Entrar({ token }: { token: string | null }) {
     confirmarEnlace(token)
       .then(async () => {
         // ¿Había elegido un plan antes de entrar? Se sigue con el pago.
-        let elegido: { plan?: string; periodo?: string } | null = null;
-        try {
-          elegido = JSON.parse(sessionStorage.getItem(PLAN_ELEGIDO) ?? 'null');
-          sessionStorage.removeItem(PLAN_ELEGIDO);
-        } catch {
-          elegido = null;
-        }
-        if (elegido && (elegido.plan === 'plus' || elegido.plan === 'pro') && (elegido.periodo === 'mes' || elegido.periodo === 'anual')) {
+        const elegido = tomarPlanElegido();
+        if (elegido) {
           try {
             return await irAPagar(elegido.plan, elegido.periodo);
           } catch (e) {
