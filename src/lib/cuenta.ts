@@ -31,8 +31,6 @@ const VOLVER = 'lector-pdf:volver-a';
 export function avisarCambioCuenta(): void {
   cache = null;
   window.dispatchEvent(new Event(EVENTO));
-  // El asistente y el traductor ya escuchan este evento para volver a mirar qué motores hay.
-  window.dispatchEvent(new Event('lector:gemini-key'));
 }
 
 export function onCambioCuenta(cb: () => void): () => void {

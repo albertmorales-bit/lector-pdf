@@ -23,7 +23,7 @@ import {
 import { Icon } from './Icon';
 import { leerTest, QUIZ_Q, type PreguntaTest } from '../lib/quiz';
 import { WEB_MODE } from '../lib/webApi';
-import { recordarVuelta } from '../lib/cuenta';
+import { onCambioCuenta, recordarVuelta } from '../lib/cuenta';
 
 export interface AskSeed {
   text: string;
@@ -107,6 +107,16 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
 
   // ¿Qué claves hay (Gemini gratis, Claude de pago)? Se pregunta al servidor local al abrir, hasta que haya alguna.
   const anyEngine = Boolean(engines && (engines.claude || engines.gemini));
+  // Al entrar, salir, pagar o ganar el premio de la racha, se vuelve a mirar qué motores hay.
+  const [cuentaVersion, setCuentaVersion] = useState(0);
+  useEffect(
+    () =>
+      onCambioCuenta(() => {
+        setEngines(null);
+        setCuentaVersion((v) => v + 1);
+      }),
+    [],
+  );
   useEffect(() => {
     if (!open || anyEngine) return;
     fetch('/api/preguntar', { cache: 'no-store' })
@@ -118,7 +128,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         setMode((m) => (modeAvailable(m, e) ? m : e.gemini && !WEB_MODE ? 'gratis' : e.claude ? 'rapida' : m));
       })
       .catch(() => setEngines({ claude: false, gemini: false }));
-  }, [open, anyEngine]);
+  }, [open, anyEngine, cuentaVersion]);
   /** null = aún no se sabe; true/false = hay clave para el modo elegido. */
   const ready = engines === null ? null : modeAvailable(mode, engines);
 

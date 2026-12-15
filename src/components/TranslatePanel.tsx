@@ -2,7 +2,8 @@
 // (o el que pegues) y lo traduce con Claude, con contexto, o con el traductor de Chrome.
 import { useEffect, useRef, useState } from 'react';
 import { WEB_MODE } from '../lib/webApi';
-import { bestEngine, DOMAIN_LABEL, getEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
+import { onCambioCuenta } from '../lib/cuenta';
+import { bestEngine, DOMAIN_LABEL, getEngines, resetEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
 
 export interface TranslateRequest {
   text: string;
@@ -49,6 +50,11 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
         setEngine(bestEngine(e) ?? 'chrome');
       });
     void load();
+    // Al entrar, salir, pagar o ganar el premio de la racha, se vuelve a mirar qué motores hay.
+    return onCambioCuenta(() => {
+      resetEngines();
+      void load();
+    });
   }, []);
 
   const run = async (t = text, ctx = context, eng = engine) => {
