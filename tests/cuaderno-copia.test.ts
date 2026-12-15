@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { chapterKey, chapterList, chapterRange } from '../src/lib/ask';
-import { toMarkdown } from '../src/lib/annotations';
+import { toMarkdown, unirCuadernos } from '../src/lib/annotations';
 import { wordBounds } from '../src/lib/textSelection';
 import { base64ToBlob, blobToBase64, buildBackup, librosQueCaben, parseBackup } from '../src/lib/backup';
 import type { OutlineEntry } from '../src/lib/pdf';
@@ -157,5 +157,21 @@ describe('restaurar una copia con límite de libros (plan Gratis)', () => {
   it('datos raros: un límite no válido no deja entrar libros nuevos, y un total raro cuenta como 0', () => {
     for (const max of [NaN, -1, Infinity]) expect(librosQueCaben(['n'], nada, 0, max).entran.size).toBe(0);
     expect(librosQueCaben(['a', 'b'], nada, NaN, 1).entran.size).toBe(1);
+  });
+});
+
+describe('un solo cuaderno por libro (desde el 15-12)', () => {
+  it('lo escrito en cuadernos de capítulo pasa al final del general, en orden y con su título', () => {
+    const r = unirCuadernos('Idea general.', [
+      { title: 'Dos', from: 10, content: 'Nota del dos.' },
+      { title: 'Uno', from: 0, content: '  Nota del uno.\n' },
+      { title: 'Vacío', from: 5, content: '   ' },
+    ]);
+    expect(r).toBe('Idea general.\n\n## Uno (desde la p. 1)\n\nNota del uno.\n\n## Dos (desde la p. 11)\n\nNota del dos.\n\n');
+  });
+
+  it('sin cuadernos de capítulo con texto, el general no cambia; datos raros no rompen nada', () => {
+    expect(unirCuadernos('Hola', [])).toBe('Hola');
+    expect(unirCuadernos('', [{ title: null, from: NaN, content: 'x' }, { content: 42 }])).toBe('## Sin título (desde la p. 1)\n\nx\n\n');
   });
 });

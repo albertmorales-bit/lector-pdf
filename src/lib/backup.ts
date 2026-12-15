@@ -166,10 +166,10 @@ export type ParsedBackup = { data: BackupData; skipped: number; exportedAt: stri
 
 /** Comprueba un archivo de copia y se queda con lo que está bien. */
 export function parseBackup(raw: unknown): ParsedBackup {
-  if (!isObj(raw) || raw.app !== BACKUP_APP) return { error: 'Este archivo no es una copia de seguridad del Lector.' };
+  if (!isObj(raw) || raw.app !== BACKUP_APP) return { error: 'Este archivo no es una copia de seguridad de Lecturia.' };
   const version = num(raw.version, 0);
   if (version < 1) return { error: 'La copia no indica su versión; no se puede restaurar.' };
-  if (version > BACKUP_VERSION) return { error: 'La copia es de una versión más nueva del Lector. Actualiza la aplicación e inténtalo de nuevo.' };
+  if (version > BACKUP_VERSION) return { error: 'La copia es de una versión más nueva de Lecturia. Actualiza la aplicación e inténtalo de nuevo.' };
   const skipped = { n: 0 };
   const data: BackupData = {
     books: list(raw.books, book, skipped),

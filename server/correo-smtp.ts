@@ -9,7 +9,7 @@ export interface ConfigSmtp {
   port: number;
   user: string;
   pass: string;
-  /** Remitente visible, p. ej. «Lector <hola@dominio.com>». */
+  /** Remitente visible, p. ej. «Lecturia <hola@dominio.com>». */
   de: string;
 }
 
@@ -20,7 +20,7 @@ export function configSmtpDesdeEntorno(env: Record<string, string | undefined>):
   const pass = env.SMTP_PASS;
   const port = Number(env.SMTP_PORT ?? 465);
   if (!host || !user || !pass || !Number.isInteger(port) || port <= 0 || port > 65535) return null;
-  return { host, port, user, pass, de: env.CORREO_DE?.trim() || `Lector <${user}>` };
+  return { host, port, user, pass, de: env.CORREO_DE?.trim() || `Lecturia <${user}>` };
 }
 
 export class CorreoSmtp implements Correo {
@@ -43,6 +43,10 @@ export class CorreoSmtp implements Correo {
   async enviarEnlace(email: string, url: string): Promise<void> {
     const { asunto, texto } = textoCorreo(url);
     await this.transporte.sendMail({ from: this.cfg.de, to: email, subject: asunto, text: texto });
+  }
+
+  async enviarConfirmacion(email: string, c: { asunto: string; texto: string }): Promise<void> {
+    await this.transporte.sendMail({ from: this.cfg.de, to: email, subject: c.asunto, text: c.texto });
   }
 
   /** Comprueba conexión y contraseña sin enviar nada (para el arranque). */

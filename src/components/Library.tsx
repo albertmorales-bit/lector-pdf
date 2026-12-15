@@ -1,12 +1,13 @@
 // Biblioteca: abrir un PDF nuevo y volver a los libros recientes.
 import { useEffect, useRef, useState } from 'react';
-import { deleteBook, exportAll, importAll, listBooks, type BookRecord } from '../lib/db';
+import { deleteBook, exportAll, importAll, listBooks, updateBook, type BookRecord } from '../lib/db';
 import { parseBackup } from '../lib/backup';
 import { Icon } from './Icon';
-import { GeminiKeyForm } from './GeminiKeyForm';
 import { WEB_MODE } from '../lib/webApi';
 import { BarraCuenta } from './Cuenta';
-import { esAvisoLimiteLibros, limiteDeLibros, onCambioCuenta } from '../lib/cuenta';
+import { MisSubrayados } from './MisSubrayados';
+import { diaDe, HITOS, leerRacha, rachaActual, siguienteHito, RACHA_PREMIO } from '../lib/racha';
+import { esAvisoLimiteLibros, fechaLarga, limiteDeLibros, onCambioCuenta, quienSoy, type Yo } from '../lib/cuenta';
 
 interface Props {
   busy: string | null;
@@ -58,6 +59,20 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
     leer();
     return onCambioCuenta(leer);
   }, []);
+
+  // Libro de ejemplo (public/muestra.pdf, creado con scripts/crear-pdf-muestra.py): para probar sin tener un PDF a mano.
+  const [sampleError, setSampleError] = useState(false);
+  const openSample = async () => {
+    setSampleError(false);
+    try {
+      const res = await fetch(import.meta.env.BASE_URL + 'muestra.pdf');
+      if (!res.ok) throw new Error(String(res.status));
+      onFiles([new File([await res.blob()], 'muestra.pdf', { type: 'application/pdf' })]);
+    } catch {
+      setSampleError(true);
+    }
+  };
+  const empty = books !== null && books.length === 0;
 
   const remove = async (b: BookRecord) => {
     if (!window.confirm(`¿Quitar «${b.title}» de la biblioteca?\n\nSe borra la copia guardada en este navegador. El archivo original de tu ordenador no se toca.`)) return;
@@ -126,10 +141,13 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
   return (
     <div className="library">
       {WEB_MODE && <BarraCuenta onBiblioteca={() => window.scrollTo({ top: 0 })} />}
-      <header className="lib-head">
-        <p className="lib-kicker">Lector</p>
-        <h1>Tu biblioteca</h1>
-        <p className="muted lib-lede">Los libros se guardan solo en este navegador. Nada sale de tu ordenador.</p>
+      <header className={'lib-head' + (empty ? ' is-empty' : '')}>
+        <div>
+          {!WEB_MODE && <p className="lib-kicker">Lecturia</p>}
+          <h1>Tu biblioteca</h1>
+          <p className="muted lib-lede">Tus PDF se guardan en este navegador y no se suben a ningún sitio.</p>
+        </div>
+        {empty && <LibroDibujo />}
       </header>
 
       <button className="drop-zone" onClick={() => input.current?.click()} disabled={!!busy}>
@@ -147,19 +165,16 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
           e.target.value = '';
         }}
       />
-      {import.meta.env.DEV && (
-        <p className="muted dev-sample">
-          <button
-            className="link-btn"
-            disabled={!!busy}
-            onClick={async () => {
-              const res = await fetch(import.meta.env.BASE_URL + 'muestra.pdf');
-              if (res.ok) onFiles([new File([await res.blob()], 'muestra.pdf', { type: 'application/pdf' })]);
-            }}
-          >
-            Abrir el libro de muestra
-          </button>{' '}
-          (solo en modo de desarrollo)
+      <p className={'muted lib-sample' + (empty ? ' is-empty' : '')}>
+        {empty ? '¿No tienes un PDF a mano? ' : ''}
+        <button className={empty ? 'btn' : 'link-btn'} disabled={!!busy} onClick={openSample}>
+          Probar con un libro de ejemplo
+        </button>
+        {empty && <span className="lib-sample-nota">80 páginas en inglés sobre dinero e inversión, para subrayar, traducir y preguntar sin miedo.</span>}
+      </p>
+      {sampleError && (
+        <p className="notice" role="alert">
+          No se ha podido abrir el libro de ejemplo. Prueba de nuevo en un momento.
         </p>
       )}
       {error && (
@@ -208,10 +223,24 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
           </ul>
         </section>
       )}
+      {books && books.length > 0 && <TarjetaRacha />}
+
+      {books && books.length > 0 && (
+        <MisSubrayados
+          books={books}
+          onAbrir={(id, pagina) => {
+            // Se abre el libro justo en la página del subrayado.
+            void updateBook(id, { position: { page: pagina, fraction: 0 } })
+              .catch(() => {})
+              .finally(() => onOpen(id));
+          }}
+        />
+      )}
+
       <section className="lib-backup" aria-label="Copia de seguridad">
         <h2>Copia de seguridad</h2>
         <p className="muted">
-          Todo vive en este navegador: si borras sus datos, se pierde. Descarga una copia de vez en cuando y guárdala donde quieras.
+          Todo se guarda en este navegador, así que si borras sus datos lo pierdes. Descarga una copia de vez en cuando y guárdala donde quieras.
         </p>
         <div className="lib-backup-row">
           <button className="btn btn-ink" onClick={download} disabled={backupBusy}>
@@ -249,19 +278,101 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
         )}
       </section>
 
-      {WEB_MODE && (
-        <section className="lib-backup" aria-label="Inteligencia artificial">
-          <h2>IA gratis con tu clave de Gemini</h2>
-          <p className="muted">
-            En el plan Gratis, la IA funciona con tu propia clave gratuita de Gemini: pégala aquí. Se guarda solo en este navegador y la copia de seguridad no la incluye. Con <a href="#/precios">Plus o Pro</a> tienes preguntas y traducciones con IA sin poner nada.
-          </p>
-          <GeminiKeyForm />
-        </section>
-      )}
-
       <footer className="lib-foot muted">
         Pulsa <kbd>?</kbd> dentro de un libro para ver los atajos.
+        {WEB_MODE && (
+          <>
+            {' '}
+            · <a href="/aviso-legal.html">Aviso legal</a> · <a href="/condiciones.html">Condiciones</a> · <a href="/privacidad.html">Privacidad</a>
+          </>
+        )}
       </footer>
     </div>
+  );
+}
+
+/** Racha de lectura: días seguidos leyendo y las metas que se van consiguiendo. */
+function TarjetaRacha() {
+  // En la web, con la sesión iniciada, manda la racha de la cuenta (la que da el premio).
+  const [yo, setYo] = useState<Yo | null>(null);
+  useEffect(() => {
+    if (!WEB_MODE) return;
+    const leer = () => void quienSoy().then(setYo);
+    leer();
+    return onCambioCuenta(leer);
+  }, []);
+  const cuenta = yo?.conectado ? yo : null;
+  const r = cuenta?.racha ?? leerRacha();
+  // El servidor cuenta los días en hora de España; aquí basta el día local para saber si sigue viva.
+  const hoy = diaDe(new Date());
+  const dias = rachaActual(r, hoy);
+  const leidoHoy = r.ultimo === hoy;
+  const meta = siguienteHito(dias);
+  const falta = meta === null ? 0 : meta - dias;
+  return (
+    <section className="lib-racha" aria-label="Racha de lectura">
+      <div className="racha-num">
+        <span className={'racha-llama' + (leidoHoy ? ' is-on' : '')} aria-hidden="true" />
+        <strong>{dias}</strong>
+        <span>{dias === 1 ? 'día seguido' : 'días seguidos'}</span>
+      </div>
+      <div className="racha-texto">
+        <p>
+          {dias === 0
+            ? 'Lee un ratito hoy para empezar tu racha. Basta con un minuto con un libro abierto.'
+            : leidoHoy
+              ? 'Hoy ya has leído. Vuelve mañana para que la racha siga.'
+              : 'Aún no has leído hoy: abre un libro y la racha sigue.'}
+        </p>
+        <p className="muted">
+          {meta === null ? 'Has pasado todas las metas. Enhorabuena.' : `Siguiente meta: ${meta} días (${falta === 1 ? 'te falta 1' : `te faltan ${falta}`}).`}
+          {r.mejor > dias && ` Tu mejor racha: ${r.mejor} días.`}
+        </p>
+        {WEB_MODE && <PremioRacha cuenta={cuenta} dias={dias} />}
+        <ol className="racha-metas" aria-label="Metas de la racha">
+          {HITOS.map((h) => (
+            <li key={h} className={Math.max(dias, r.mejor) >= h ? 'is-ok' : ''} title={Math.max(dias, r.mejor) >= h ? `Conseguida: ${h} días` : `Meta: ${h} días`}>
+              {h}
+            </li>
+          ))}
+        </ol>
+      </div>
+    </section>
+  );
+}
+
+/** Línea del premio: una semana de Plus cada 30 días seguidos (solo en el plan Gratis y con cuenta). */
+function PremioRacha({ cuenta, dias }: { cuenta: Extract<Yo, { conectado: true }> | null; dias: number }) {
+  if (!cuenta)
+    return (
+      <p className="racha-premio">
+        Cada {RACHA_PREMIO} días seguidos, una semana de Plus gratis. <a href="#/entrar">Entra en tu cuenta</a> para que tu racha cuente.
+      </p>
+    );
+  if (cuenta.regaloHasta) return <p className="racha-premio is-on">Por tu racha tienes Plus gratis hasta el {fechaLarga(cuenta.regaloHasta)}.</p>;
+  if (cuenta.plan !== 'gratis') return null;
+  const faltan = RACHA_PREMIO - (dias % RACHA_PREMIO);
+  return (
+    <p className="racha-premio">
+      Cada {RACHA_PREMIO} días seguidos ganas una semana de Plus gratis: {faltan === 1 ? 'te falta 1 día' : `te faltan ${faltan} días`}.
+    </p>
+  );
+}
+
+/** Dibujo de la biblioteca vacía: un libro abierto con una línea que se subraya sola. */
+function LibroDibujo() {
+  return (
+    <svg className="lib-dibujo" viewBox="0 0 160 120" aria-hidden="true" focusable="false">
+      <path className="lib-dibujo-sombra" d="M14 100 Q80 112 146 100 L146 104 Q80 116 14 104 Z" />
+      <path className="lib-dibujo-hoja" d="M80 26 Q52 14 18 20 L18 96 Q52 90 80 102 Z" />
+      <path className="lib-dibujo-hoja" d="M80 26 Q108 14 142 20 L142 96 Q108 90 80 102 Z" />
+      <path className="lib-dibujo-lomo" d="M80 26 L80 102" />
+      <rect className="lib-dibujo-marca" x="28" y="46" width="42" height="9" rx="2" />
+      <g className="lib-dibujo-lineas">
+        <path d="M30 36 H70 M30 51 H68 M30 66 H70 M30 78 H62" />
+        <path d="M90 36 H130 M90 48 H128 M90 60 H130 M90 72 H124 M90 84 H116" />
+      </g>
+      <circle className="lib-dibujo-nota" cx="128" cy="30" r="7" />
+    </svg>
   );
 }

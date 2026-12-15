@@ -137,6 +137,9 @@ export async function loadAnnotations(bookId: string): Promise<{ highlights: Hig
   return { highlights, notes };
 }
 
+/** Todos los subrayados de todos los libros (para «Mis subrayados»). */
+export const listAllHighlights = (): Promise<Highlight[]> => db.highlights.toArray();
+
 export const putHighlight = (h: Highlight) => db.highlights.put(h);
 export const removeHighlight = (id: string) => db.highlights.delete(id);
 export const putNote = (n: StickyNote) => db.notes.put(n);

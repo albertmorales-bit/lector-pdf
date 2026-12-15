@@ -11,7 +11,18 @@ export interface Cupo {
 
 export type Yo =
   | { conectado: false }
-  | { conectado: true; email: string; plan: PlanId; planNombre: string; renuevaEl: string; cupos: Cupo[] };
+  | {
+      conectado: true;
+      email: string;
+      plan: PlanId;
+      planNombre: string;
+      renuevaEl: string;
+      cupos: Cupo[];
+      /** Si el plan de ahora es el premio de la racha, hasta cuándo dura (ISO). */
+      regaloHasta?: string | null;
+      /** Racha de lectura de la cuenta (la que da el premio). */
+      racha?: { ultimo: string | null; dias: number; mejor: number };
+    };
 
 const EVENTO = 'lector:cuenta';
 const VOLVER = 'lector-pdf:volver-a';
@@ -67,6 +78,21 @@ async function post(ruta: string, body: unknown = {}): Promise<Record<string, un
   return d;
 }
 
+/** «Hoy he leído» para la racha de la cuenta. null si no hay cuenta o no se ha podido apuntar.
+ * premioNuevo = acaba de ganar la semana de Plus. */
+export async function apuntarRachaEnCuenta(): Promise<{ dias: number; premioNuevo: boolean; premioHasta: string | null } | null> {
+  if (!(await quienSoy()).conectado) return null;
+  try {
+    const d = await post('/api/cuenta/racha');
+    const dias = typeof d.dias === 'number' && Number.isFinite(d.dias) ? d.dias : 0;
+    const premioNuevo = d.premioNuevo === true;
+    if (premioNuevo) avisarCambioCuenta();
+    return { dias, premioNuevo, premioHasta: typeof d.premioHasta === 'string' ? d.premioHasta : null };
+  } catch {
+    return null;
+  }
+}
+
 /** Pide el enlace de entrada. Devuelve el mensaje para enseñar. */
 export async function pedirEnlace(email: string): Promise<string> {
   const d = await post('/api/cuenta/entrar', { email });
@@ -84,9 +110,10 @@ export async function salir(): Promise<void> {
   avisarCambioCuenta();
 }
 
-/** Abre la página de pago de Stripe (o el portal si ya tienes un plan de pago). */
-export async function irAPagar(plan: 'plus' | 'pro', periodo: 'mes' | 'anual'): Promise<void> {
-  const d = await post('/api/pago/suscribirse', { plan, periodo });
+/** Abre la página de pago de Stripe (o el portal si ya tienes un plan de pago).
+ * inicioYa = versión del texto de la casilla «empezar ya» que el cliente ha marcado. */
+export async function irAPagar(plan: 'plus' | 'pro', periodo: 'mes' | 'anual', inicioYa: string): Promise<void> {
+  const d = await post('/api/pago/suscribirse', { plan, periodo, inicioYa });
   if (typeof d.url !== 'string' || !/^https:\/\/(checkout|billing)\.stripe\.com\//.test(d.url)) throw new Error('No se ha podido abrir el pago.');
   window.location.assign(d.url);
 }

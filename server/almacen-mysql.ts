@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import mysql from 'mysql2/promise';
-import { costeSeguro, mesUTC, type Almacen, type Usuario } from './almacen.ts';
+import { costeSeguro, mesUTC, rachaSegura, type Almacen, type RachaCuenta, type Usuario } from './almacen.ts';
 import { PLANES, type Accion, type EstadoStripe, type PlanId, type Suscripcion } from './planes.ts';
 
 export interface ConfigMysql {
@@ -185,5 +185,26 @@ export class AlmacenMysql implements Almacen {
   async gastoGlobal(ahora: Date) {
     const [f] = await this.pool.execute<Fila[]>('SELECT coste_usd FROM gasto_mes WHERE mes = ?', [mesUTC(ahora)]);
     return f[0] ? Number(f[0].coste_usd) || 0 : 0;
+  }
+
+  async racha(usuarioId: string): Promise<RachaCuenta> {
+    if (!/^\d{1,19}$/.test(usuarioId)) return rachaSegura(null);
+    const [f] = await this.pool.execute<Fila[]>('SELECT ultimo, dias, mejor, premio_hasta FROM rachas WHERE usuario_id = ?', [usuarioId]);
+    if (!f[0]) return rachaSegura(null);
+    return rachaSegura({
+      ultimo: f[0].ultimo,
+      dias: Number(f[0].dias),
+      mejor: Number(f[0].mejor),
+      premioHasta: f[0].premio_hasta ? new Date(f[0].premio_hasta).toISOString() : null,
+    });
+  }
+
+  async guardarRacha(usuarioId: string, r: RachaCuenta, ahora: Date) {
+    const x = rachaSegura(r);
+    await this.pool.execute(
+      'INSERT INTO rachas (usuario_id, ultimo, dias, mejor, premio_hasta, actualizado) VALUES (?, ?, ?, ?, ?, ?) ' +
+        'ON DUPLICATE KEY UPDATE ultimo = VALUES(ultimo), dias = VALUES(dias), mejor = VALUES(mejor), premio_hasta = VALUES(premio_hasta), actualizado = VALUES(actualizado)',
+      [usuarioId, x.ultimo, x.dias, x.mejor, x.premioHasta ? new Date(x.premioHasta) : null, ahora],
+    );
   }
 }

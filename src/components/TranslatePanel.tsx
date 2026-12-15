@@ -1,9 +1,8 @@
 // Traductor EN→ES del panel lateral. Recibe el texto seleccionado en el PDF
 // (o el que pegues) y lo traduce con Claude, con contexto, o con el traductor de Chrome.
 import { useEffect, useRef, useState } from 'react';
-import { GeminiKeyForm } from './GeminiKeyForm';
-import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
-import { bestEngine, DOMAIN_LABEL, getEngines, resetEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
+import { WEB_MODE } from '../lib/webApi';
+import { bestEngine, DOMAIN_LABEL, getEngines, translate, translateKind, wordCount, TRANSLATE_MAX_WORDS, type Domain, type Engine, type Engines, type TranslationResult } from '../lib/translate';
 
 export interface TranslateRequest {
   text: string;
@@ -50,11 +49,6 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
         setEngine(bestEngine(e) ?? 'chrome');
       });
     void load();
-    // Versión web: al guardar o quitar la clave de Gemini, se vuelve a mirar.
-    return onGeminiKeyChange(() => {
-      resetEngines();
-      void load();
-    });
   }, []);
 
   const run = async (t = text, ctx = context, eng = engine) => {
@@ -137,7 +131,7 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
 
       {engines && bestEngine(engines) && (
         <div className="tr-engines" role="radiogroup" aria-label="Motor de traducción">
-          {(['gemini', 'claude', 'chrome'] as Engine[]).filter((e) => e !== 'claude' || engines.claude).map((e) => (
+          {(['gemini', 'claude', 'chrome'] as Engine[]).filter((e) => (e !== 'claude' || engines.claude) && !(WEB_MODE && e === 'gemini')).map((e) => (
             <label key={e} className={'tr-engine' + (engines[e] ? '' : ' is-off')} title={engines[e] ? '' : ENGINE_OFF[e]}>
               <input type="radio" name="engine" checked={engine === e} disabled={!engines[e]} onChange={() => setEngine(e)} />
               {ENGINE_LABEL[e]}
@@ -151,10 +145,9 @@ export function TranslatePanel({ request, domain, onDomain, onSave, onAddWord }:
 
       {WEB_MODE && engines && !engines.gemini && !engines.claude && (
         <p className="muted">
-          Con Plus o Pro tienes traducciones con IA sin poner nada (<a href="#/precios">ver planes</a>). En el plan Gratis, usa tu propia clave gratuita de Gemini o, si tu navegador lo trae, su traductor integrado:
+          Con Plus o Pro tienes traducciones con IA sin poner nada (<a href="#/precios">ver planes</a>). En el plan Gratis se usa el traductor que trae el navegador, si lo tiene.
         </p>
       )}
-      {WEB_MODE && engines && !engines.gemini && !engines.claude && <GeminiKeyForm />}
       {none && !WEB_MODE && (
         <div className="notice">
           <p>

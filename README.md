@@ -46,7 +46,7 @@ Decisiones y análisis de mejoras: `MEJORAS.md`.
 
 1. ✅ Lectura: visor virtualizado, zoom y ajuste, temas, enfoque, atajos, índice, buscador, seguir donde lo dejé.
 2. ✅ Subrayados en 4 colores y notas adhesivas (mover, redimensionar, color, letra, plegar).
-3. ✅ Panel lateral: cuaderno (uno por capítulo + uno general), traductor, mi vocabulario y buscador. Para quitar subrayados: la goma de la barra (tecla E; pulsa y pasa por encima, solo borra subrayados) o clic sobre uno → «Quitar». Pendiente: documento de apoyo.
+3. ✅ Panel lateral: cuaderno (uno por libro), traductor, mi vocabulario y buscador. Para quitar subrayados: la goma de la barra (tecla E; pulsa y pasa por encima, solo borra subrayados) o clic sobre uno → «Quitar». Pendiente: documento de apoyo.
 4. ✅ Traductor EN→ES para palabras y frases (tarjeta junto al texto) y asistente de IA con alcance elegible. Mi vocabulario (tecla D o pestaña «Mi vocabulario»): las palabras guardadas con «A mi vocabulario», su frase del libro, repaso con tarjetas por niveles y descarga en CSV.
 5. ✅ Exportación a Markdown y copia de seguridad completa (.json, con o sin los PDF) con restauración desde la biblioteca.
 

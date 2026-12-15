@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { AlmacenMemoria } from '../server/almacen';
 import { crearApiIa, ErrorIA, type ClienteIA, type UsoTokens } from '../server/ia';
-import { configStripeDesdeEntorno, crearApiPagos, firmarComoStripe, firmaValida, formulario, leerSuscripcion, type ConfigStripe } from '../server/pagos';
+import { configStripeDesdeEntorno, crearApiPagos, firmarComoStripe, firmaValida, formulario, leerSuscripcion, textoConfirmacion, type ConfigStripe } from '../server/pagos';
+import { CorreoConsola } from '../server/cuentas';
+import { INICIO_YA } from '../server/planes';
 import type { Usuario } from '../server/almacen';
 
 const ORIGEN = 'https://lector.ejemplo.test';
@@ -147,7 +149,7 @@ describe('IA de pago: cupos y cobro', () => {
     const m = await montarIa({ cliente: null });
     const r = await m.pregunta('rapida');
     expect(r.status).toBe(503);
-    expect((await r.json()).error).toContain('Gemini');
+    expect((await r.json()).error).toContain('no está disponible');
   });
 
   it('el modo Gratis no se atiende aquí', async () => {
@@ -200,12 +202,12 @@ const subStripe = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function montarPagos(sub = subStripe(), opts: { stripe?: ConfigStripe | null } = {}) {
+async function montarPagos(sub = subStripe(), opts: { stripe?: ConfigStripe | null; correo?: CorreoConsola } = {}) {
   const almacen = new AlmacenMemoria();
   const ahora = new Date('2026-12-15T10:00:00Z');
   const ana: Usuario = await almacen.crearUsuario('ana@ejemplo.com', ahora);
   const sf = stripeFalso(sub);
-  const api = crearApiPagos({ almacen, usuarioDe: async () => ana, origen: ORIGEN, stripe: opts.stripe === undefined ? ST : opts.stripe, fetch: sf.f, ahora: () => ahora });
+  const api = crearApiPagos({ almacen, usuarioDe: async () => ana, origen: ORIGEN, stripe: opts.stripe === undefined ? ST : opts.stripe, fetch: sf.f, ahora: () => ahora, correo: opts.correo });
   const post = (ruta: string, body: unknown) =>
     api.atender(new Request(ORIGEN + ruta, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGEN }, body: JSON.stringify(body) })) as Promise<Response>;
   const aviso = (ev: unknown, firma?: string) => {
@@ -244,19 +246,71 @@ describe('pagos con Stripe', () => {
       STRIPE_PRECIO_PRO_ANUAL: 'd',
     });
     expect(c?.precios.pro.anual).toBe('d');
+    expect(c?.iva).toBeNull();
+    const base = { STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_WEBHOOK_SECRET: 'whsec', STRIPE_PRECIO_PLUS_MES: 'a', STRIPE_PRECIO_PLUS_ANUAL: 'b', STRIPE_PRECIO_PRO_MES: 'c', STRIPE_PRECIO_PRO_ANUAL: 'd' };
+    expect(configStripeDesdeEntorno({ ...base, STRIPE_IVA: ' txr_1Abc ' })?.iva).toBe('txr_1Abc');
+    expect(configStripeDesdeEntorno({ ...base, STRIPE_IVA: '21%' })?.iva).toBeNull();
+  });
+
+  it('factura: con STRIPE_IVA la suscripción lleva el IVA desglosado; el cliente, en español', async () => {
+    const m = await montarPagos(subStripe(), { stripe: { ...ST, iva: 'txr_iva21' } });
+    await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes', inicioYa: INICIO_YA.version });
+    expect(decodeURIComponent(m.sf.llamadas.find((l) => l.ruta === 'checkout/sessions')!.cuerpo)).toContain('subscription_data[default_tax_rates][0]=txr_iva21');
+    expect(decodeURIComponent(m.sf.llamadas.find((l) => l.ruta === 'customers')!.cuerpo)).toContain('preferred_locales[0]=es');
+    const sin = await montarPagos();
+    await sin.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes', inicioYa: INICIO_YA.version });
+    expect(sin.sf.llamadas.find((l) => l.ruta === 'checkout/sessions')!.cuerpo).not.toContain('default_tax_rates');
   });
 
   it('suscribirse: crea el cliente una vez y abre el pago con el precio elegido', async () => {
     const m = await montarPagos();
-    const r = await m.post('/api/pago/suscribirse', { plan: 'pro', periodo: 'anual' });
+    const r = await m.post('/api/pago/suscribirse', { plan: 'pro', periodo: 'anual', inicioYa: INICIO_YA.version });
     expect(r.status).toBe(200);
     expect((await r.json()).url).toContain('checkout.stripe.com');
     const pago = m.sf.llamadas.find((l) => l.ruta === 'checkout/sessions')!;
     expect(decodeURIComponent(pago.cuerpo)).toContain('line_items[0][price]=price_pro_a');
     expect(decodeURIComponent(pago.cuerpo)).toContain('subscription_data[metadata][usuario]=1');
     expect(await m.almacen.clienteStripe(m.ana.id)).toBe('cus_1');
-    await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes' });
+    await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes', inicioYa: INICIO_YA.version });
     expect(m.sf.llamadas.filter((l) => l.ruta === 'customers').length).toBe(1);
+  });
+
+  it('sin marcar la casilla de empezar ya (o con un texto viejo) no se abre el pago', async () => {
+    const m = await montarPagos();
+    const r = await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes' });
+    expect(r.status).toBe(400);
+    expect((await r.json()).motivo).toBe('sin-casilla');
+    expect((await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes', inicioYa: '2000-01-01' })).status).toBe(400);
+    expect(m.sf.llamadas.some((l) => l.ruta === 'checkout/sessions')).toBe(false);
+  });
+
+  it('con la casilla: guarda en Stripe la versión y la fecha del consentimiento y avisa del pago en el botón', async () => {
+    const m = await montarPagos();
+    await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'anual', inicioYa: INICIO_YA.version });
+    const c = decodeURIComponent(m.sf.llamadas.find((l) => l.ruta === 'checkout/sessions')!.cuerpo).replace(/\+/g, ' ');
+    expect(c).toContain(`metadata[inicio_ya_version]=${INICIO_YA.version}`);
+    expect(c).toContain('subscription_data[metadata][inicio_ya_fecha]=2026-12-15T10:00:00.000Z');
+    expect(c).toContain('pedido con obligación de pago: 41,88 € cada año, IVA incluido');
+  });
+
+  it('tras el pago manda un correo de confirmación con el desistimiento, solo con el aviso de compra', async () => {
+    const correo = new CorreoConsola();
+    const m = await montarPagos(subStripe(), { correo });
+    await m.aviso({ type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_1' } } });
+    await m.aviso({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1' } } });
+    expect(correo.confirmaciones.length).toBe(1);
+    expect(correo.confirmaciones[0].email).toBe('ana@ejemplo.com');
+    expect(correo.confirmaciones[0].texto).toContain('41,88 € cada año, IVA incluido');
+    expect(correo.confirmaciones[0].texto).toContain('14 días naturales');
+    expect(correo.confirmaciones[0].texto).toContain('/desistimiento.html');
+  });
+
+  it('texto de confirmación mensual: precio, renovación y fecha', () => {
+    const t = textoConfirmacion('pro', 'mes', 'https://x.test', new Date('2026-12-15T10:00:00Z'));
+    expect(t.asunto).toContain('Pro');
+    expect(t.texto).toContain('9,99 € cada mes, IVA incluido');
+    expect(t.texto).toContain('15 de diciembre de 2026');
+    expect(t.texto).toContain('se renueva sola cada mes');
   });
 
   it('suscribirse con datos raros → 400; sin Stripe configurado → 503', async () => {
@@ -264,7 +318,7 @@ describe('pagos con Stripe', () => {
     expect((await m.post('/api/pago/suscribirse', { plan: 'gratis', periodo: 'mes' })).status).toBe(400);
     expect((await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'semana' })).status).toBe(400);
     const m2 = await montarPagos(subStripe(), { stripe: null });
-    expect((await m2.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes' })).status).toBe(503);
+    expect((await m2.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'mes', inicioYa: INICIO_YA.version })).status).toBe(503);
   });
 
   it('aviso firmado → guarda la suscripción leyendo el estado real de Stripe', async () => {
@@ -289,7 +343,7 @@ describe('pagos con Stripe', () => {
     expect((await m.almacen.suscripcion(m.ana.id))?.estado).toBe('canceled');
   });
 
-  it('precio que no es de Lector o avisos que no importan → se ignoran sin error', async () => {
+  it('precio que no es de Lecturia o avisos que no importan → se ignoran sin error', async () => {
     const m = await montarPagos(subStripe({ items: { data: [{ price: { id: 'price_otro' }, current_period_start: 1, current_period_end: 2 }] } }));
     expect((await m.aviso({ type: 'customer.subscription.updated', data: { object: { id: 'sub_1' } } })).status).toBe(200);
     expect(await m.almacen.suscripcion(m.ana.id)).toBeNull();
@@ -306,7 +360,7 @@ describe('pagos con Stripe', () => {
   it('con un plan de pago, suscribirse manda al portal (no cobra dos veces)', async () => {
     const m = await montarPagos();
     await m.aviso({ type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_1' } } });
-    const j = await (await m.post('/api/pago/suscribirse', { plan: 'pro', periodo: 'mes' })).json();
+    const j = await (await m.post('/api/pago/suscribirse', { plan: 'pro', periodo: 'mes', inicioYa: INICIO_YA.version })).json();
     expect(j.portal).toBe(true);
     expect(j.url).toContain('billing.stripe.com');
   });

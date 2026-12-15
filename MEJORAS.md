@@ -15,6 +15,8 @@ Valoración de las 8 ideas propuestas el 7-12. «Esfuerzo» es orientativo: bajo
 
 ## Cuaderno por capítulo (decisión del 8-12)
 
+- **Retirado el 15-12:** un solo cuaderno por libro, más sencillo. Al abrir un libro, lo escrito en cuadernos de capítulo se añade al final del cuaderno con el título de cada capítulo (`unirCuadernos`).
+
 - Cada capítulo del índice del PDF tiene su propio cuaderno; el panel cambia solo al pasar de capítulo («Sigue la lectura»).
 - Un desplegable deja abrir cualquier otro capítulo o el **General del libro** (ahí queda lo que ya estaba escrito antes del cambio).
 - «Citar», «Guardar traducción» y «Guardar respuesta» van al cuaderno del capítulo de esa página.

@@ -25,10 +25,12 @@ export async function closePdf(doc: PDFDocumentProxy | null | undefined): Promis
   await task?.destroy().catch(() => {});
 }
 
+/** Abre un PDF. Ojo: PDF.js se queda con `data` (lo pasa al worker) y después queda vacío.
+ * No se copia a propósito: con un PDF grande la copia doblaba la memoria de la pestaña.
+ * Quien llame no debe volver a usar `data` después. */
 export async function openPdf(data: ArrayBuffer): Promise<PDFDocumentProxy> {
-  // PDF.js se queda con el buffer (lo pasa al worker): le damos una copia.
   const task = pdfjs.getDocument({
-    data: new Uint8Array(data.slice(0)),
+    data: new Uint8Array(data),
     cMapUrl: BASE + 'cmaps/',
     cMapPacked: true,
     standardFontDataUrl: BASE + 'standard_fonts/',

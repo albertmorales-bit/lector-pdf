@@ -27,7 +27,7 @@ describe('servidor: configuración por entorno', () => {
   });
 
   it('SMTP: completo (465 por defecto), remitente por defecto, incompleto', () => {
-    expect(configSmtpDesdeEntorno({ SMTP_HOST: 's', SMTP_USER: 'hola@x.com', SMTP_PASS: 'p' })).toEqual({ host: 's', port: 465, user: 'hola@x.com', pass: 'p', de: 'Lector <hola@x.com>' });
+    expect(configSmtpDesdeEntorno({ SMTP_HOST: 's', SMTP_USER: 'hola@x.com', SMTP_PASS: 'p' })).toEqual({ host: 's', port: 465, user: 'hola@x.com', pass: 'p', de: 'Lecturia <hola@x.com>' });
     expect(configSmtpDesdeEntorno({ SMTP_HOST: 's', SMTP_USER: 'u' })).toBeNull();
     expect(configSmtpDesdeEntorno({ SMTP_HOST: 's', SMTP_USER: 'u', SMTP_PASS: 'p', SMTP_PORT: '99999' })).toBeNull();
   });

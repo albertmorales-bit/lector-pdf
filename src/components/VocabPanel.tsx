@@ -2,6 +2,8 @@
 // y un repaso con tarjetas (la palabra → piensas → ves la traducción → ¿la sabías?).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listVocab, removeVocab, updateVocab } from '../lib/db';
+import { leerEnVozAlta, vozDisponible } from '../lib/voz';
+import { Icon } from './Icon';
 import { dueEntries, dueLabel, MAX_BOX, review, splitAround, vocabToCsv, type VocabEntry } from '../lib/vocab';
 
 interface Props {
@@ -137,6 +139,7 @@ export function VocabPanel({ version, bookId, bookTitle, visible, onGo }: Props)
           <div className="vocab-card">
             <p className="vocab-big" lang="en">
               {current.word}
+              <Oir palabra={current.word} />
             </p>
             <Sentence text={current.context} word={current.word} />
             {!session.revealed ? (
@@ -220,6 +223,7 @@ export function VocabPanel({ version, bookId, bookTitle, visible, onGo }: Props)
                     <span className="vocab-word" lang="en">
                       {e.word}
                     </span>
+                    <Oir palabra={e.word} />
                     <span className="vocab-row-trans">{e.translation}</span>
                     <Sentence text={e.context} word={e.word} />
                     <span className="vocab-meta muted">
@@ -258,5 +262,15 @@ export function VocabPanel({ version, bookId, bookTitle, visible, onGo }: Props)
       )}
       {failed && <p className="notice">No se ha podido guardar el último cambio.</p>}
     </div>
+  );
+}
+
+/** Botón para oír cómo se pronuncia una palabra (voz del navegador, en inglés). */
+function Oir({ palabra }: { palabra: string }) {
+  if (!vozDisponible()) return null;
+  return (
+    <button className="icon-btn vocab-oir" onClick={() => void leerEnVozAlta(palabra, 'en')} aria-label={`Oír «${palabra}»`} title="Oír la pronunciación">
+      <Icon name="speaker" size={16} />
+    </button>
   );
 }

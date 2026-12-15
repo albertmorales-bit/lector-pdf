@@ -21,7 +21,7 @@ import {
   type AskBody,
   type TranslateRequest,
 } from './comun.ts';
-import { comprobarUso, mensajeBloqueo, periodoDeUso, planEfectivo, PLANES, planSugerido, type Accion, type Periodo } from './planes.ts';
+import { comprobarUso, mensajeBloqueo, periodoDeUso, planConRegalo, planEfectivo, PLANES, planSugerido, type Accion, type Periodo } from './planes.ts';
 
 export interface UsoTokens {
   input: number;
@@ -133,13 +133,13 @@ export function crearApiIa(cfg: ConfigIa) {
   /** Comprueba todo y reserva una vez. Devuelve la respuesta de rechazo o los datos para seguir. */
   async function autorizar(req: Request, accion: Accion): Promise<Response | { usuario: Usuario; periodo: Periodo }> {
     const usuario = await cfg.usuarioDe(req);
-    if (!usuario) return json(401, { error: 'Entra en tu cuenta para usar la IA de Lector.', motivo: 'sin-cuenta' });
-    if (!cfg.cliente) return json(503, { error: 'La IA de Lector no está disponible ahora mismo. Puedes usar el modo Gratis con tu clave de Gemini.' });
+    if (!usuario) return json(401, { error: 'Entra en tu cuenta para usar la IA de Lecturia.', motivo: 'sin-cuenta' });
+    if (!cfg.cliente) return json(503, { error: 'La IA de Lecturia no está disponible ahora mismo. Prueba de nuevo en un rato.' });
     const t = ahora();
     if (!limitador.permitir(`ia:${usuario.id}`, 20, 60_000, t)) return json(429, { error: 'Vas muy rápido. Espera un minuto y sigue.' });
 
-    const sub = await cfg.almacen.suscripcion(usuario.id);
-    const plan = planEfectivo(sub, t);
+    const [sub, racha] = await Promise.all([cfg.almacen.suscripcion(usuario.id), cfg.almacen.racha(usuario.id)]);
+    const plan = planConRegalo(planEfectivo(sub, t), racha.premioHasta, t);
     const periodo = periodoDeUso(sub, t);
     const [uso, gasto] = await Promise.all([cfg.almacen.uso(usuario.id, periodo.inicio), cfg.almacen.gastoGlobal(t)]);
     const r = comprobarUso({ plan, accion, uso, periodo, gastoGlobalUSD: gasto, topeGlobalUSD: cfg.topeGlobalUSD });
@@ -159,7 +159,7 @@ export function crearApiIa(cfg: ConfigIa) {
     if (!body) return json(400, { error: 'Petición no válida o demasiado grande.' });
     const v = validateAsk(body as AskBody);
     if ('error' in v) return json(400, { error: v.error });
-    if (v.mode !== 'rapida' && v.mode !== 'fondo') return json(400, { error: 'El modo Gratis va con tu clave de Gemini, no por aquí.' });
+    if (v.mode !== 'rapida' && v.mode !== 'fondo') return json(400, { error: 'Ese modo de pregunta no existe.' });
     const mode = v.mode;
     const accion: Accion = mode === 'rapida' ? 'preguntar-rapida' : 'preguntar-fondo';
     const a = await autorizar(req, accion);

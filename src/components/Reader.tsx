@@ -23,9 +23,13 @@ import {
   type Highlight,
   type HighlightColor,
 } from '../lib/annotations';
-import { GENERAL_NOTEBOOK, useAnnotations, type NotebookMeta } from '../lib/useAnnotations';
+import { GENERAL_NOTEBOOK, useAnnotations } from '../lib/useAnnotations';
 import { contextAround, translateKind, type Domain } from '../lib/translate';
-import { EXPLAIN_Q, chapterKey, chapterList, chapterRange } from '../lib/ask';
+import { EXPLAIN_Q } from '../lib/ask';
+import { idiomaDe, leerEnVozAlta, pararVoz, vozDisponible } from '../lib/voz';
+import { apuntarLecturaDeHoy, contadorDeLectura } from '../lib/racha';
+import { apuntarRachaEnCuenta, fechaLarga } from '../lib/cuenta';
+import { WEB_MODE } from '../lib/webApi';
 import { snapSelectionToWords } from '../lib/textSelection';
 import { Viewer, type ActiveMatch, type ViewerHandle } from './Viewer';
 import { OutlinePanel } from './OutlinePanel';
@@ -131,53 +135,8 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
 
   const ann = useAnnotations(bookId, showToast);
 
-  // --- Cuaderno por capítulo -------------------------------------------------
-  // null = sigue al capítulo que lees; una clave = cuaderno elegido a mano.
-  const [nbPinned, setNbPinned] = useState<string | null>(null);
-  const chapters = useMemo(() => chapterList(outline, sizes.length), [outline, sizes.length]);
-  /** Cuaderno al que va lo que se cita o guarda desde una página. */
-  const notebookFor = useCallback(
-    (p: number): { key: string; meta?: NotebookMeta } => {
-      const r = chapterRange(outline, p, sizes.length);
-      return r ? { key: chapterKey(r), meta: { title: r.title ?? '', from: r.from } } : { key: GENERAL_NOTEBOOK };
-    },
-    [outline, sizes.length],
-  );
-  const reading = notebookFor(page);
-  const readingKey = reading.key === GENERAL_NOTEBOOK ? null : reading.key;
-  const nbKey = nbPinned ?? reading.key;
-  const nbOptions = useMemo(() => {
-    const has = (k: string) => Boolean(ann.notebooks[k]?.content.trim());
-    const list = [{ key: GENERAL_NOTEBOOK, label: 'General del libro', hasContent: has(GENERAL_NOTEBOOK) }];
-    const known = new Set<string>();
-    for (const c of chapters) {
-      const k = chapterKey(c);
-      known.add(k);
-      list.push({ key: k, label: `p. ${c.from + 1} · ${c.title || 'Sin título'}`, hasContent: has(k) });
-    }
-    // Cuadernos guardados de capítulos que el índice ya no reconoce: no se pierden.
-    for (const [k, e] of Object.entries(ann.notebooks))
-      if (k !== GENERAL_NOTEBOOK && !known.has(k) && e.content.trim()) list.push({ key: k, label: `p. ${e.from + 1} · ${e.title || 'Sin título'}`, hasContent: true });
-    return list;
-  }, [chapters, ann.notebooks]);
-  const nbHeading =
-    nbKey === GENERAL_NOTEBOOK ? 'General del libro' : ann.notebooks[nbKey]?.title || chapters.find((c) => chapterKey(c) === nbKey)?.title || 'Capítulo';
-  const nbMetaFor = (key: string): NotebookMeta | undefined => {
-    if (key === GENERAL_NOTEBOOK) return undefined;
-    const c = chapters.find((x) => chapterKey(x) === key);
-    return c ? { title: c.title ?? '', from: c.from } : undefined;
-  };
-  const appendAt = useCallback(
-    (p: number, block: string) => {
-      const t = notebookFor(p);
-      ann.appendToNotebook(t.key, block, t.meta);
-      // Si tenías otro cuaderno elegido a mano, se muestra el que acaba de recibir el texto.
-      // Si además es el capítulo que lees, vuelve a seguir la lectura.
-      const readingNow = notebookFor(page).key;
-      setNbPinned((pin) => (pin === null || t.key === readingNow ? null : t.key));
-    },
-    [ann, notebookFor, page],
-  );
+  // --- Cuaderno: uno por libro --------------------------------------------
+  const appendAt = useCallback((_p: number, block: string) => ann.appendToNotebook(GENERAL_NOTEBOOK, block), [ann]);
 
   // --- Carga del libro ---------------------------------------------------
   useEffect(() => {
@@ -201,7 +160,7 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
         setCustomZoom(clampZoom(rec.zoom ?? 1));
         setSizes(Array.from({ length: d.numPages }, () => first));
         setDoc(d);
-        document.title = rec.title + ' · Lector';
+        document.title = rec.title + ' · Lecturia';
         updateBook(bookId, { lastOpenedAt: Date.now(), pageCount: d.numPages }).catch(() => {});
         loadAllPageSizes(d, first, setSizes, signal);
         loadOutline(d).then((o) => !signal.cancelled && setOutline(o));
@@ -213,7 +172,7 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
       signal.cancelled = true;
       clearAll();
       closePdf(loaded);
-      document.title = 'Lector';
+      document.title = 'Lecturia';
     };
   }, [bookId]);
 
@@ -642,10 +601,54 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
     [doc],
   );
 
+  // --- Escuchar en voz alta: lee la página actual y sigue con las siguientes hasta que lo pares ---
+  const [escuchando, setEscuchando] = useState(false);
+  const escuchandoRef = useRef(false);
+  const escuchar = useCallback(async () => {
+    if (escuchandoRef.current) {
+      escuchandoRef.current = false;
+      setEscuchando(false);
+      pararVoz();
+      return;
+    }
+    escuchandoRef.current = true;
+    setEscuchando(true);
+    let idioma: 'en' | 'es' | null = null;
+    for (let p = page; p < sizes.length && escuchandoRef.current; p++) {
+      const [pg] = await getPagesText(p, p, () => {}, { cancelled: false });
+      const texto = pg?.text ?? '';
+      if (!escuchandoRef.current) break;
+      if (!texto.trim()) continue;
+      if (p !== page) goTo(p);
+      idioma ??= idiomaDe(texto);
+      if (!(await leerEnVozAlta(texto, idioma))) break;
+    }
+    escuchandoRef.current = false;
+    setEscuchando(false);
+  }, [page, sizes.length, getPagesText, goTo]);
+  useEffect(() => () => pararVoz(), []);
+
+  // --- Racha: un minuto con el libro abierto y la pestaña a la vista cuenta como día leído ---
+  useEffect(() => {
+    if (!doc) return;
+    // Sigue contando aunque pase la medianoche con el libro abierto: cada día se apunta una vez.
+    const contar = contadorDeLectura();
+    const t = window.setInterval(() => {
+      if (contar(new Date(), document.visibilityState === 'visible', 5)) {
+        apuntarLecturaDeHoy();
+        if (WEB_MODE)
+          void apuntarRachaEnCuenta().then((r) => {
+            if (r?.premioNuevo && r.premioHasta) showToast(`${r.dias} días seguidos leyendo: tienes Plus gratis hasta el ${fechaLarga(r.premioHasta)}.`);
+          });
+      }
+    }, 5000);
+    return () => window.clearInterval(t);
+  }, [doc, showToast]);
+
   const saveAnswer = useCallback(
     (text: string) => {
       appendAt(page, text);
-      showToast('Respuesta guardada en el cuaderno del capítulo');
+      showToast('Respuesta guardada en el cuaderno');
     },
     [appendAt, page, showToast],
   );
@@ -696,10 +699,7 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
   );
 
   const exportMarkdown = useCallback(() => {
-    const sections = Object.entries(ann.notebooks)
-      .sort(([, a], [, b]) => a.from - b.from)
-      .map(([k, e]) => ({ heading: k === GENERAL_NOTEBOOK ? 'General del libro' : `${e.title || 'Sin título'} (desde la p. ${e.from + 1})`, content: e.content }));
-    const md = toMarkdown(book?.title ?? 'Libro', sections, ann.highlights, ann.notes);
+    const md = toMarkdown(book?.title ?? 'Libro', ann.notebooks[GENERAL_NOTEBOOK]?.content ?? '', ann.highlights, ann.notes);
     const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown;charset=utf-8' }));
     const a = document.createElement('a');
     a.href = url;
@@ -953,6 +953,17 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
           >
             <Icon name="sparkle" size={16} /> IA
           </button>
+          {vozDisponible() && (
+            <button
+              className={'icon-btn' + (escuchando ? ' is-on' : '')}
+              onClick={() => void escuchar()}
+              aria-pressed={escuchando}
+              aria-label={escuchando ? 'Parar la lectura en voz alta' : 'Escuchar en voz alta desde esta página'}
+              title={escuchando ? 'Parar la lectura en voz alta' : 'Escuchar en voz alta desde esta página'}
+            >
+              <Icon name={escuchando ? 'stop' : 'speaker'} />
+            </button>
+          )}
           {TABS.map((t) => (
             <button
               key={t.id}
@@ -983,7 +994,7 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
         {outlineOpen && !focus && (
           <OutlinePanel entries={outline} currentPage={page} onGo={(p, f) => goTo(p, f)} onClose={() => setOutlineOpen(false)} />
         )}
-        <main className="reader-main">
+        <main className="reader-main" data-hl={hlColor}>
           {doc && sizes.length > 0 ? (
             <Viewer
               ref={viewer}
@@ -1061,15 +1072,9 @@ export function Reader({ bookId, theme, onCycleTheme, onExit }: Props) {
             <div className="side-body" hidden={panel !== 'notas'}>
               <NotebookPanel
                 ref={notebookRef}
-                value={ann.notebooks[nbKey]?.content ?? ''}
+                value={ann.notebooks[GENERAL_NOTEBOOK]?.content ?? ''}
                 saved={ann.notebookSaved}
-                options={nbOptions}
-                activeKey={nbKey}
-                heading={nbHeading}
-                following={nbPinned === null}
-                readingKey={readingKey}
-                onPick={setNbPinned}
-                onChange={(v) => ann.setNotebook(nbKey, v, nbMetaFor(nbKey))}
+                onChange={(v) => ann.setNotebook(GENERAL_NOTEBOOK, v)}
                 onExport={exportMarkdown}
               />
             </div>

@@ -1,4 +1,4 @@
-// Servidor de producción del Lector (app Node.js en Hostinger): sirve la web compilada (dist/)
+// Servidor de producción de Lecturia (app Node.js en Hostinger): sirve la web compilada (dist/)
 // y la API de cuentas. Se arranca con `npm start` (Node 24 ejecuta TypeScript directamente).
 //
 // Variables de entorno (en Hostinger se ponen en el panel, nunca en el código):
@@ -84,7 +84,7 @@ export function rutaSegura(dist: string, pathname: string): string | null {
 async function servirArchivo(pathname: string, res: ServerResponse, soloCabeceras: boolean) {
   const archivo = rutaSegura(DIST, pathname);
   const info = archivo ? await stat(archivo).catch(() => null) : null;
-  if (!archivo || !info?.isFile() || archivo.endsWith(`${sep}muestra.pdf`)) {
+  if (!archivo || !info?.isFile()) {
     res.writeHead(404, { ...SEGURIDAD, 'Content-Type': 'text/plain; charset=utf-8' });
     return res.end('No encontrado');
   }
@@ -198,8 +198,9 @@ export async function arrancar() {
   console.log(claveClaude ? '[lector] IA de pago: activa' : '[lector] Sin ANTHROPIC_API_KEY: IA de pago apagada.');
 
   const cfgStripe = configStripeDesdeEntorno(env);
-  const pagos = crearApiPagos({ almacen, usuarioDe: cuentas.usuarioDe, origen: ORIGEN, stripe: cfgStripe });
+  const pagos = crearApiPagos({ almacen, usuarioDe: cuentas.usuarioDe, origen: ORIGEN, stripe: cfgStripe, correo });
   console.log(cfgStripe ? `[lector] Pagos: Stripe ${/^(sk|rk)_live_/.test(cfgStripe.clave) ? 'REAL' : 'en modo prueba'}` : '[lector] Sin STRIPE_*: pagos apagados.');
+  if (cfgStripe && !cfgStripe.iva) console.warn('[lector] Sin STRIPE_IVA: las facturas no desglosarán el IVA.');
 
   const servidor = createServer(async (req, res) => {
     try {

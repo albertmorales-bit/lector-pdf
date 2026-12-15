@@ -181,7 +181,7 @@ describe('protecciones', () => {
   });
 
   it('si el correo no sale, lo dice claro', async () => {
-    const m = montar({ correo: { enviarEnlace: async () => Promise.reject(new Error('SMTP caído')) } });
+    const m = montar({ correo: { enviarEnlace: async () => Promise.reject(new Error('SMTP caído')), enviarConfirmacion: async () => {} } });
     const r = await m.post('/api/cuenta/entrar', { email: 'ana@ejemplo.com' });
     expect(r.status).toBe(502);
     expect((await r.json()).error).toMatch(/correo/);

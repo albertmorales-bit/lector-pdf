@@ -10,7 +10,8 @@
 //  4. POST /api/cuenta/salir la borra.
 
 import type { Almacen, Usuario } from './almacen.ts';
-import { NOMBRE_ACCION, PLANES, periodoDeUso, planEfectivo } from './planes.ts';
+import { NOMBRE_ACCION, PLANES, periodoDeUso, planConRegalo, planEfectivo } from './planes.ts';
+import { diaEnEspana, finDelPremio, registrarDia, tocaPremio } from './racha.ts';
 
 export const MINUTOS_ENLACE = 15;
 export const DIAS_SESION = 30;
@@ -20,6 +21,8 @@ const MAX_CUERPO = 4_000;
 /** Envía el correo con el enlace. En producción, por SMTP; en local, a la consola. */
 export interface Correo {
   enviarEnlace(email: string, url: string): Promise<void>;
+  /** Correo ya redactado (p. ej., la confirmación de una compra). */
+  enviarConfirmacion(email: string, c: { asunto: string; texto: string }): Promise<void>;
 }
 
 export class CorreoConsola implements Correo {
@@ -28,14 +31,19 @@ export class CorreoConsola implements Correo {
     this.enviados.push({ email, url });
     console.log(`[correo] Enlace para ${email}: ${url}`);
   }
+  confirmaciones: { email: string; asunto: string; texto: string }[] = [];
+  async enviarConfirmacion(email: string, c: { asunto: string; texto: string }) {
+    this.confirmaciones.push({ email, ...c });
+    console.log(`[correo] «${c.asunto}» para ${email}`);
+  }
 }
 
 /** Texto del correo (lo usará el envío por SMTP). */
 export function textoCorreo(url: string): { asunto: string; texto: string } {
   return {
-    asunto: 'Tu enlace para entrar en Lector',
+    asunto: 'Tu enlace para entrar en Lecturia',
     texto:
-      `Hola:\n\nAquí tienes tu enlace para entrar en Lector:\n${url}\n\n` +
+      `Hola:\n\nAquí tienes tu enlace para entrar en Lecturia:\n${url}\n\n` +
       `Caduca en ${MINUTOS_ENLACE} minutos y solo sirve una vez.\n` +
       'Ábrelo en el navegador donde vas a leer: la sesión se queda en ese navegador.\n' +
       'Si no lo has pedido tú, ignora este correo: sin el enlace nadie puede entrar.\n\n' +
@@ -196,8 +204,9 @@ export function crearApiCuentas(cfg: ConfigCuentas) {
       return json(200, { conectado: false }, habia ? { 'Set-Cookie': cookieBorrada } : {});
     }
     const t = ahora();
-    const sub = await cfg.almacen.suscripcion(u.id);
-    const plan = planEfectivo(sub, t);
+    const [sub, racha] = await Promise.all([cfg.almacen.suscripcion(u.id), cfg.almacen.racha(u.id)]);
+    const base = planEfectivo(sub, t);
+    const plan = planConRegalo(base, racha.premioHasta, t);
     const periodo = periodoDeUso(sub, t);
     const uso = await cfg.almacen.uso(u.id, periodo.inicio);
     const acciones = Object.keys(NOMBRE_ACCION) as (keyof typeof NOMBRE_ACCION)[];
@@ -208,7 +217,30 @@ export function crearApiCuentas(cfg: ConfigCuentas) {
       planNombre: PLANES[plan].nombre,
       renuevaEl: periodo.fin.toISOString(),
       cupos: acciones.map((a) => ({ accion: a, nombre: NOMBRE_ACCION[a], limite: PLANES[plan].limites[a], usado: uso.veces[a] ?? 0 })),
+      // Si el plan de ahora es el premio de la racha (no un pago), hasta cuándo dura.
+      regaloHasta: plan !== base ? racha.premioHasta : null,
+      racha: { ultimo: racha.ultimo, dias: racha.dias, mejor: racha.mejor },
     });
+  }
+
+  /** «Hoy he leído» (lo manda la web tras un minuto con un libro abierto). Cuenta un día como mucho una
+   * vez y, cada 30 días seguidos, da una semana de Plus a quien está en el plan Gratis. */
+  async function apuntarRacha(req: Request): Promise<Response> {
+    if (!mismaWeb(req)) return json(403, { error: 'Petición no permitida.' });
+    const u = await usuarioDe(req);
+    if (!u) return json(401, { error: 'Entra en tu cuenta para que tu racha cuente para el premio.' });
+    const t = ahora();
+    if (!limitador.permitir(`racha:${u.id}`, 30, 3_600_000, t)) return json(429, { error: 'Demasiadas peticiones. Prueba más tarde.' });
+    const antes = await cfg.almacen.racha(u.id);
+    const despues = registrarDia(antes, diaEnEspana(t));
+    let premioHasta = antes.premioHasta;
+    let premioNuevo = false;
+    if (tocaPremio(antes, despues) && planEfectivo(await cfg.almacen.suscripcion(u.id), t) === 'gratis') {
+      premioHasta = finDelPremio(antes.premioHasta, t);
+      premioNuevo = true;
+    }
+    if (despues !== antes) await cfg.almacen.guardarRacha(u.id, { ...despues, premioHasta }, t);
+    return json(200, { ok: true, dias: despues.dias, mejor: despues.mejor, premioNuevo, premioHasta });
   }
 
   /** Atiende las rutas de cuentas; null si la petición no es suya. Nunca lanza errores hacia fuera. */
@@ -219,6 +251,7 @@ export function crearApiCuentas(cfg: ConfigCuentas) {
       '/api/cuenta/confirmar': ['POST', confirmar],
       '/api/cuenta/salir': ['POST', salir],
       '/api/cuenta/yo': ['GET', yo],
+      '/api/cuenta/racha': ['POST', apuntarRacha],
     };
     const r = rutas[ruta];
     if (!r) return null;

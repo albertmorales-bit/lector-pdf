@@ -21,8 +21,8 @@ import {
   type Usage,
 } from '../lib/ask';
 import { Icon } from './Icon';
-import { GeminiKeyForm } from './GeminiKeyForm';
-import { onGeminiKeyChange, WEB_MODE } from '../lib/webApi';
+import { leerTest, QUIZ_Q, type PreguntaTest } from '../lib/quiz';
+import { WEB_MODE } from '../lib/webApi';
 import { recordarVuelta } from '../lib/cuenta';
 
 export interface AskSeed {
@@ -72,6 +72,7 @@ const SUGGESTIONS: Array<{ label: string; q: string }> = [
   { label: 'Resúmelo', q: 'Resúmeme este texto en pocas líneas, con sus ideas principales.' },
   { label: 'Explícamelo fácil', q: 'Explícame este texto con palabras sencillas, como si no supiera del tema.' },
   { label: 'Ideas clave', q: '¿Cuáles son las 3-5 ideas clave? Indica la página de cada una.' },
+  { label: 'Ponme a prueba', q: QUIZ_Q },
   { label: 'Términos difíciles', q: 'Lista los términos o expresiones en inglés más difíciles de este texto, con su traducción y qué significan aquí.' },
 ];
 
@@ -106,16 +107,6 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
 
   // ¿Qué claves hay (Gemini gratis, Claude de pago)? Se pregunta al servidor local al abrir, hasta que haya alguna.
   const anyEngine = Boolean(engines && (engines.claude || engines.gemini));
-  // Versión web: al guardar o quitar la clave, se vuelve a mirar.
-  const [keyVersion, setKeyVersion] = useState(0);
-  useEffect(
-    () =>
-      onGeminiKeyChange(() => {
-        setEngines(null);
-        setKeyVersion((v) => v + 1);
-      }),
-    [],
-  );
   useEffect(() => {
     if (!open || anyEngine) return;
     fetch('/api/preguntar', { cache: 'no-store' })
@@ -124,10 +115,10 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         const e = { claude: Boolean(d?.claude), gemini: Boolean(d?.gemini) };
         setEngines(e);
         // Si el modo elegido no tiene clave, se pasa al que sí la tenga (primero el gratis).
-        setMode((m) => (modeAvailable(m, e) ? m : e.gemini ? 'gratis' : e.claude ? 'rapida' : m));
+        setMode((m) => (modeAvailable(m, e) ? m : e.gemini && !WEB_MODE ? 'gratis' : e.claude ? 'rapida' : m));
       })
       .catch(() => setEngines({ claude: false, gemini: false }));
-  }, [open, anyEngine, keyVersion]);
+  }, [open, anyEngine]);
   /** null = aún no se sabe; true/false = hay clave para el modo elegido. */
   const ready = engines === null ? null : modeAvailable(mode, engines);
 
@@ -217,12 +208,10 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       setProblem(null);
       if (!ready) {
         setProblem(
-          mode === 'gratis'
-            ? WEB_MODE
-              ? 'Falta tu clave gratuita de Gemini: pégala arriba y pulsa «Guardar».'
-              : 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
-            : WEB_MODE
-              ? 'Los modos Rápido y A fondo vienen con Plus y Pro. En el plan Gratis, elige el modo Gratis y pega tu clave de Gemini.'
+          WEB_MODE
+            ? 'La IA viene con los planes Plus y Pro. Si ya tienes uno, entra en tu cuenta.'
+            : mode === 'gratis'
+              ? 'Falta la clave gratuita de Gemini: añade GEMINI_API_KEY=… a lector-pdf/.env y vuelve a arrancar el lector.'
               : 'Falta la clave de Claude: crea lector-pdf/.env con ANTHROPIC_API_KEY=… y vuelve a arrancar el lector.',
         );
         return;
@@ -323,7 +312,7 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
           <Icon name="sparkle" size={16} /> Preguntar a la IA
         </span>
         <div className="ask-mode" role="radiogroup" aria-label="Modo">
-          {(['gratis', 'rapida', 'fondo'] as AskMode[]).filter((m) => m === 'gratis' || WEB_MODE || !engines || engines.claude).map((m) => (
+          {(['gratis', 'rapida', 'fondo'] as AskMode[]).filter((m) => (WEB_MODE ? m !== 'gratis' : m === 'gratis' || !engines || engines.claude)).map((m) => (
             <button
               key={m}
               role="radio"
@@ -356,7 +345,6 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         <p className="ask-preview muted">{preview}</p>
       </div>
 
-      {ready === false && mode === 'gratis' && WEB_MODE && <GeminiKeyForm />}
       {ready === false && mode === 'gratis' && !WEB_MODE && (
         <div className="notice">
           <p>
@@ -369,13 +357,10 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
       {ready === false && mode !== 'gratis' && WEB_MODE && (
         <div className="notice">
           <p>
-            <strong>Los modos Rápido y A fondo vienen con Plus y Pro</strong>, sin poner ninguna clave. Si ya tienes uno, entra en tu cuenta. En el plan Gratis, usa el modo Gratis con tu propia clave de Gemini.
+            <strong>La IA viene con los planes Plus y Pro</strong>, sin poner ninguna clave. Si ya tienes uno, entra en tu cuenta.
           </p>
           <p className="ask-cta">
-            <button className="btn btn-sm btn-ink" onClick={() => setMode('gratis')}>
-              Usar mi clave de Gemini
-            </button>
-            <a className="btn btn-sm" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>
+            <a className="btn btn-sm btn-ink" href="#/entrar" onClick={() => recordarVuelta(window.location.hash)}>
               Entrar
             </a>
             <a className="btn btn-sm" href="#/precios" onClick={() => recordarVuelta(window.location.hash)}>
@@ -412,11 +397,15 @@ export const AskDropdown = forwardRef<AskHandle, Props>(function AskDropdown(
         {turns.map((t, i) =>
           t.role === 'user' ? (
             <p key={i} className="ask-q">
-              {t.content}
+              {t.content === QUIZ_Q ? 'Ponme a prueba' : t.content}
             </p>
           ) : (
             <div key={i} className="ask-a" aria-live={t.streaming ? 'polite' : undefined}>
-              {t.content ? (
+              {turns[i - 1]?.content === QUIZ_Q && t.streaming ? (
+                <p className="muted">Preparando las preguntas…</p>
+              ) : turns[i - 1]?.content === QUIZ_Q && leerTest(t.content) ? (
+                <Test preguntas={leerTest(t.content)!} />
+              ) : t.content ? (
                 parseAnswer(t.content, numPages).map((b, j) =>
                   b.kind === 'p' ? (
                     <p key={j}>{renderInline(b.inline)}</p>
@@ -534,4 +523,49 @@ const MODE_TITLE: Record<AskMode, string> = {
 
 function modeAvailable(m: AskMode, e: { claude: boolean; gemini: boolean }): boolean {
   return m === 'gratis' ? e.gemini : e.claude;
+}
+
+/** Test interactivo de «Ponme a prueba»: eliges una opción y ves al momento si aciertas y por qué. */
+function Test({ preguntas }: { preguntas: PreguntaTest[] }) {
+  const [elegidas, setElegidas] = useState<(number | null)[]>(() => preguntas.map(() => null));
+  const respondidas = elegidas.filter((e) => e !== null).length;
+  const aciertos = elegidas.filter((e, i) => e === preguntas[i].correcta).length;
+  return (
+    <div className="test">
+      {preguntas.map((p, i) => {
+        const elegida = elegidas[i];
+        return (
+          <fieldset key={i} className="test-pregunta">
+            <legend>
+              {i + 1}. {p.pregunta}
+            </legend>
+            {p.opciones.map((o, j) => {
+              const estado = elegida === null ? '' : j === p.correcta ? ' is-bien' : j === elegida ? ' is-mal' : '';
+              return (
+                <button
+                  key={j}
+                  className={'test-opcion' + estado}
+                  disabled={elegida !== null}
+                  onClick={() => setElegidas((prev) => prev.map((e, k) => (k === i ? j : e)))}
+                >
+                  <b>{String.fromCharCode(65 + j)}</b> {o}
+                </button>
+              );
+            })}
+            {elegida !== null && (
+              <p className={'test-porque' + (elegida === p.correcta ? ' is-bien' : ' is-mal')} role="status">
+                {elegida === p.correcta ? 'Correcto.' : `No: era la ${String.fromCharCode(65 + p.correcta)}.`} {p.porque}
+              </p>
+            )}
+          </fieldset>
+        );
+      })}
+      {respondidas === preguntas.length && (
+        <p className="test-nota" role="status">
+          {aciertos} de {preguntas.length} aciertos.{' '}
+          {aciertos === preguntas.length ? 'Lo tienes dominado.' : aciertos >= preguntas.length / 2 ? 'Vas bien: repasa las que fallaste.' : 'Merece la pena releer esta parte.'}
+        </p>
+      )}
+    </div>
+  );
 }

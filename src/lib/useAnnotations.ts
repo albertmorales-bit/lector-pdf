@@ -1,7 +1,7 @@
 // Estado de las anotaciones de un libro (subrayados, notas y cuaderno) con guardado
 // automático: cada cambio se ve al instante y se escribe en el navegador poco después.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { clampNote, type Highlight, type StickyNote } from './annotations';
+import { clampNote, unirCuadernos, type Highlight, type StickyNote } from './annotations';
 import {
   loadAnnotations,
   loadChapterNotebooks,
@@ -64,19 +64,21 @@ export function useAnnotations(bookId: string, onError: (msg: string) => void) {
         if (cancelled) return;
         setHighlights(a.highlights);
         setNotes(a.notes.map((n) => clampNote(n)));
-        const all: Record<string, NotebookEntry> = { [GENERAL_NOTEBOOK]: { content: nb, title: '', from: -1 } };
-        for (const c of chapters) {
-          if (typeof c.key !== 'string' || typeof c.content !== 'string') continue;
-          all[c.key] = { content: c.content, title: String(c.title ?? ''), from: Number.isFinite(c.from) ? c.from : 0 };
-        }
+        const unido = unirCuadernos(nb, chapters);
+        const all: Record<string, NotebookEntry> = { [GENERAL_NOTEBOOK]: { content: unido, title: '', from: -1 } };
         setNotebooks(all);
         notebookValues.current = all;
+        // Primero se guarda el cuaderno unido y solo después se borran los de capítulo.
+        if (chapters.length)
+          saveNotebook(bookId, unido)
+            .then(() => Promise.all(chapters.map((c) => saveChapterNotebook({ bookId, key: c.key, title: c.title, from: c.from, content: '' }))))
+            .catch(fail);
       })
       .catch(() => errorRef.current('No se han podido cargar tus anotaciones.'));
     return () => {
       cancelled = true;
     };
-  }, [bookId]);
+  }, [bookId, fail]);
 
   const saveEntry = useCallback(
     (key: string, e: NotebookEntry) =>
@@ -181,7 +183,7 @@ export function useAnnotations(bookId: string, onError: (msg: string) => void) {
     [fail],
   );
 
-  // --- Cuaderno: uno por capítulo (clave de chapterKey) más el general del libro ---
+  // --- Cuaderno: uno por libro (clave GENERAL_NOTEBOOK) ---
   const setNotebook = useCallback(
     (key: string, value: string, meta?: NotebookMeta) => {
       const prev = notebookValues.current[key];

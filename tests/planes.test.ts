@@ -142,6 +142,25 @@ describe('periodo en el que se cuenta el uso', () => {
     expect(p.fin.toISOString()).toBe('2027-01-10T08:00:00.000Z');
   });
 
+  it('pago anual: los cupos se renuevan cada mes, contando desde el día del pago', () => {
+    const anual = sub({ periodoInicio: '2026-12-10T08:00:00Z', periodoFin: '2027-12-10T08:00:00Z' });
+    let p = periodoDeUso(anual, ahora);
+    expect([p.inicio.toISOString(), p.fin.toISOString()]).toEqual(['2026-12-10T08:00:00.000Z', '2027-01-10T08:00:00.000Z']);
+    p = periodoDeUso(anual, new Date('2027-05-20T00:00:00Z'));
+    expect([p.inicio.toISOString(), p.fin.toISOString()]).toEqual(['2027-05-10T08:00:00.000Z', '2027-06-10T08:00:00.000Z']);
+    p = periodoDeUso(anual, new Date('2027-01-10T08:00:00Z'));
+    expect(p.inicio.toISOString()).toBe('2027-01-10T08:00:00.000Z');
+    // Días de gracia tras el año: se sigue en el último mes, sin cupo nuevo.
+    p = periodoDeUso(anual, new Date('2027-12-11T00:00:00Z'));
+    expect([p.inicio.toISOString(), p.fin.toISOString()]).toEqual(['2027-11-10T08:00:00.000Z', '2027-12-10T08:00:00.000Z']);
+  });
+
+  it('pago anual desde un día 31: en los meses cortos, el último día del mes', () => {
+    const anual = sub({ periodoInicio: '2027-01-31T10:00:00Z', periodoFin: '2028-01-31T10:00:00Z' });
+    const p = periodoDeUso(anual, new Date('2027-03-01T00:00:00Z'));
+    expect([p.inicio.toISOString(), p.fin.toISOString()]).toEqual(['2027-02-28T10:00:00.000Z', '2027-03-31T10:00:00.000Z']);
+  });
+
   it('suscripción vencida: vuelve al mes natural', () => {
     const p = periodoDeUso(sub({ estado: 'canceled' }), ahora);
     expect(p.inicio.toISOString()).toBe('2026-12-01T00:00:00.000Z');
@@ -226,9 +245,10 @@ describe('mensajes para la persona', () => {
     expect(mensajeBloqueo(r)).toMatch(/\d\.\d{3} al mes/);
   });
 
-  it('tope global: ofrece la alternativa gratuita', () => {
+  it('tope global: avisa de la pausa sin ofrecer Gemini (quitado el 15-12-2026)', () => {
     const r = comprobar({ gastoGlobalUSD: 5, topeGlobalUSD: 5 });
     if (r.ok) throw new Error('debería bloquear');
-    expect(mensajeBloqueo(r)).toMatch(/modo Gratis/);
+    expect(mensajeBloqueo(r)).toMatch(/en pausa/);
+    expect(mensajeBloqueo(r)).not.toMatch(/Gemini/);
   });
 });

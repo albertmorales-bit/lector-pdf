@@ -10,6 +10,8 @@
 // El 09-12-2026 Gratis se quedó sin IA pagada por el servicio (las condiciones de Google no dejan
 // usar el Gemini gratuito del servicio con público de la UE y Albert no quiere gastar aún): con
 // Gratis, la IA va con la clave de Gemini de cada persona y se traduce con el traductor de Chrome.
+// El 15-12-2026 se quitó también la clave propia de Gemini en la web (mismas condiciones de Google):
+// Gratis no tiene IA; solo el traductor del navegador. El modo «gratis» queda para el lector local.
 // Cambiarlos aquí basta; las pruebas vigilan que sean coherentes.
 
 import type { AskMode } from './comun.ts';
@@ -43,7 +45,7 @@ export const PLANES: Record<PlanId, Plan> = {
     nombre: 'Gratis',
     precioMesCent: 0,
     precioAnualCent: 0,
-    // Sin IA pagada por el servicio; Gemini con clave propia, sin límite.
+    // Sin IA en la web (desde el 15-12-2026); solo el traductor del navegador.
     limites: { 'preguntar-rapida': 0, 'preguntar-fondo': 0, traducir: 0 },
     topeCosteUSD: 0,
     maxLibros: 3,
@@ -68,6 +70,18 @@ export const PLANES: Record<PlanId, Plan> = {
   },
 };
 
+/** Casilla obligatoria antes de pagar (art. 98.8 y 108.4 TRLGDCU). Si cambia el texto, cambia la versión:
+ * la versión y la fecha se guardan en Stripe con cada pago como prueba de lo que aceptó el cliente. */
+export const INICIO_YA = {
+  version: '2026-12-14',
+  texto: 'Pido empezar a usar el servicio ya. Sé que, si desisto en los 14 días, pagaré la parte proporcional del tiempo usado.',
+} as const;
+
+/** Precio total de un plan con IVA, en céntimos. */
+export function precioCent(plan: 'plus' | 'pro', periodo: 'mes' | 'anual'): number {
+  return (periodo === 'anual' ? PLANES[plan].precioAnualCent : PLANES[plan].precioMesCent) ?? 0;
+}
+
 /** Orden de menor a mayor: sirve para proponer «el siguiente plan». */
 export const ORDEN_PLANES: readonly PlanId[] = ['gratis', 'plus', 'pro'];
 
@@ -80,8 +94,8 @@ export const NOMBRE_ACCION: Record<Accion, string> = {
   traducir: 'traducciones',
 };
 
-/** Qué acción contada corresponde a cada modo del asistente. El modo «gratis» (Gemini con la
- * clave de cada persona) no cuesta nada al servicio y no se cuenta. */
+/** Qué acción contada corresponde a cada modo del asistente. El modo «gratis» (Gemini, solo en el
+ * lector local de tu ordenador) no cuesta nada al servicio y no se cuenta. */
 export function accionDePregunta(mode: AskMode): Accion | null {
   if (mode === 'rapida') return 'preguntar-rapida';
   if (mode === 'fondo') return 'preguntar-fondo';
@@ -133,6 +147,14 @@ export function planEfectivo(sub: Suscripcion | null | undefined, ahora: Date): 
   }
 }
 
+/** Plan con el premio de la racha: si no pagas nada y tienes el premio vigente, Plus hasta su fin.
+ * A quien ya paga no le cambia nada. Fecha rara o pasada: el plan de siempre. */
+export function planConRegalo(base: PlanId, regaloHasta: string | null | undefined, ahora: Date): PlanId {
+  if (base !== 'gratis' || !regaloHasta) return base;
+  const fin = fecha(regaloHasta);
+  return Number.isFinite(fin) && ahora.getTime() < fin ? 'plus' : base;
+}
+
 // ---------- Periodo en el que se cuenta el uso ----------
 
 export interface Periodo {
@@ -140,14 +162,28 @@ export interface Periodo {
   fin: Date;
 }
 
-/** Plan gratis: mes natural (en UTC). Planes de pago: el periodo que se ha pagado. */
+/** La misma fecha y hora k meses después (en UTC). Si el día no existe (31 de febrero), el último del mes. */
+function sumarMeses(t: number, k: number): number {
+  const d = new Date(t);
+  const y = d.getUTCFullYear();
+  const m = d.getUTCMonth() + k;
+  const ultimo = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return Date.UTC(y, m, Math.min(d.getUTCDate(), ultimo), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+}
+
+/** Plan gratis: mes natural (en UTC). Planes de pago: el mes del periodo pagado en que estamos, contado
+ * desde el día del pago. Con pago mensual es el periodo entero; con pago anual, los cupos se renuevan
+ * cada mes dentro del año, como se anuncia en «Precios». */
 export function periodoDeUso(sub: Suscripcion | null | undefined, ahora: Date): Periodo {
   if (sub && planEfectivo(sub, ahora) !== 'gratis') {
     const inicio = fecha(sub.periodoInicio);
     const fin = fecha(sub.periodoFin);
-    // Dentro del periodo pagado, o en los días de gracia (se sigue contando en el mismo).
+    // Dentro del periodo pagado, o en los días de gracia (se sigue contando en el último mes).
     if (Number.isFinite(inicio) && Number.isFinite(fin) && inicio < fin && ahora.getTime() >= inicio) {
-      return { inicio: new Date(inicio), fin: new Date(fin) };
+      const t = Math.min(ahora.getTime(), fin - 1);
+      let k = 0;
+      while (k < 24 && sumarMeses(inicio, k + 1) <= t) k++;
+      return { inicio: new Date(sumarMeses(inicio, k)), fin: new Date(Math.min(sumarMeses(inicio, k + 1), fin)) };
     }
   }
   const y = ahora.getUTCFullYear();
@@ -255,7 +291,7 @@ export function mensajeBloqueo(r: Extract<Resultado, { ok: false }>): string {
     case 'tope-coste':
       return `Has usado tus ${que} de este mes${cuando ? `; se renuevan el ${cuando}` : ''}.${mejora}`;
     case 'tope-global':
-      return 'La IA de pago está en pausa un momento. Mientras tanto puedes usar el modo Gratis con tu clave de Gemini.';
+      return 'La IA de pago está en pausa un momento. Prueba de nuevo más tarde.';
     default:
       return 'No hemos podido comprobar tu uso. Prueba de nuevo en un momento.';
   }

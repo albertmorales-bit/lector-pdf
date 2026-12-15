@@ -10,7 +10,7 @@ import { PaginaCuenta, rutaDesdeHash, type RutaCuenta } from './components/Cuent
 import { WEB_MODE } from './lib/webApi';
 import { avisoLimiteLibros, limiteDeLibros } from './lib/cuenta';
 
-const MAX_BYTES = 1024 * 1024 * 1024; // 1 GB: por encima el navegador probablemente no pueda con él
+const MAX_BYTES = 300 * 1024 * 1024; // 300 MB: casi ningún libro pasa de 100 MB y por encima la pestaña puede quedarse sin memoria
 
 /** Pantallas de cuenta (#/precios, #/entrar, #/cuenta): solo en la versión web con servidor. */
 function cuentaFromHash(): RutaCuenta | null {
@@ -30,7 +30,7 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
 
-  // Las pantallas de cuenta también se ven en el móvil (el resto de Lector es para ordenador).
+  // Las pantallas de cuenta también se ven en el móvil (el resto de Lecturia es para ordenador).
   useEffect(() => {
     document.body.classList.toggle('pagina-cuenta', cuenta !== null);
   }, [cuenta]);
@@ -71,7 +71,7 @@ export function App() {
         return;
       }
       if (file.size > MAX_BYTES) {
-        setError('El archivo pesa más de 1 GB y el navegador no podría manejarlo con soltura.');
+        setError('El archivo pesa más de 300 MB y el navegador podría quedarse sin memoria al abrirlo. Prueba con una versión más ligera del PDF.');
         return;
       }
       setBusy('Preparando el libro…');

@@ -1,8 +1,8 @@
-// Pantallas de cuenta de la versión web: Precios (#/precios), Entrar (#/entrar y el enlace del
+// Pantallas de cuenta de la versión web: Precios (#/precios), Resumen del pedido (#/pedido), Entrar (#/entrar y el enlace del
 // correo #/entrar?t=…) y Mi cuenta (#/cuenta; tras pagar, #/cuenta?pago=ok). También la barra
 // superior con «Precios» y «Entrar / Mi cuenta» que se ve en la biblioteca.
 import { useEffect, useRef, useState } from 'react';
-import { ORDEN_PLANES, PLANES, type PlanId } from '../../server/planes';
+import { INICIO_YA, ORDEN_PLANES, PLANES, precioCent, type PlanId } from '../../server/planes';
 import {
   confirmarEnlace,
   euros,
@@ -19,14 +19,24 @@ import {
   type Yo,
 } from '../lib/cuenta';
 
-export type RutaCuenta = { vista: 'precios' } | { vista: 'entrar'; token: string | null } | { vista: 'cuenta'; pagoOk: boolean };
+export type RutaCuenta =
+  | { vista: 'precios' }
+  | { vista: 'pedido'; plan: 'plus' | 'pro'; periodo: 'mes' | 'anual' }
+  | { vista: 'entrar'; token: string | null }
+  | { vista: 'cuenta'; pagoOk: boolean };
 
-/** Lee la ruta de cuenta de la dirección (#/precios, #/entrar?t=…, #/cuenta?pago=ok). null si no es de cuenta. */
+/** Lee la ruta de cuenta de la dirección (#/precios, #/pedido?plan=…&periodo=…, #/entrar?t=…, #/cuenta?pago=ok). null si no es de cuenta. */
 export function rutaDesdeHash(hash: string): RutaCuenta | null {
-  const m = /^#\/(precios|entrar|cuenta)(?:\?(.*))?$/.exec(hash);
+  const m = /^#\/(precios|pedido|entrar|cuenta)(?:\?(.*))?$/.exec(hash);
   if (!m) return null;
   const q = new URLSearchParams(m[2] ?? '');
   if (m[1] === 'precios') return { vista: 'precios' };
+  if (m[1] === 'pedido') {
+    const plan = q.get('plan');
+    const periodo = q.get('periodo');
+    if ((plan !== 'plus' && plan !== 'pro') || (periodo !== 'mes' && periodo !== 'anual')) return { vista: 'precios' };
+    return { vista: 'pedido', plan, periodo };
+  }
   if (m[1] === 'entrar') {
     const t = q.get('t');
     return { vista: 'entrar', token: t && /^[A-Za-z0-9_-]{43}$/.test(t) ? t : null };
@@ -37,6 +47,8 @@ export function rutaDesdeHash(hash: string): RutaCuenta | null {
 const ir = (hash: string) => {
   window.location.hash = hash;
 };
+
+const hashPedido = (plan: 'plus' | 'pro', periodo: 'mes' | 'anual') => `#/pedido?plan=${plan}&periodo=${periodo}`;
 
 /** 1.000 con punto (por defecto, es-ES escribe 1000 sin separador). */
 const miles = (x: number) => x.toLocaleString('es-ES', { useGrouping: 'always' } as Intl.NumberFormatOptions);
@@ -63,8 +75,7 @@ export function BarraCuenta({ onBiblioteca }: { onBiblioteca?: () => void }) {
   return (
     <nav className="cta-barra" aria-label="Cuenta">
       <button className="cta-logo" onClick={onBiblioteca ?? (() => ir('#/'))}>
-        <span className="cta-logo-i" aria-hidden="true" />
-        Lector
+        <Marca />
       </button>
       <span className="cta-barra-der">
         <a className="link-btn" href="#/precios">
@@ -85,7 +96,7 @@ export function BarraCuenta({ onBiblioteca }: { onBiblioteca?: () => void }) {
 }
 
 const LEMA: Record<PlanId, string> = {
-  gratis: 'Para leer, con la IA de tu propia clave.',
+  gratis: 'Para leer y tomar notas sin pagar nada.',
   plus: 'Para leer a diario con la IA a mano.',
   pro: 'Para estudiar sin mirar el cupo.',
 };
@@ -94,36 +105,26 @@ interface Ventaja {
   texto: string;
   /** false = no lo incluye (se pinta con ✕). */
   si: boolean;
-  /** Cuántas veces más que el plan anterior (p. ej. «×100»). */
-  veces?: string;
-}
-
-/** «×100», «×3,3»: cuántas veces más que el plan anterior. Nada si no hay con qué comparar. */
-function veces(a: number, b: number): string | undefined {
-  if (!(a > 0) || !(b > 0) || a <= b) return undefined;
-  const r = a / b;
-  return `×${Number.isInteger(r) ? miles(r) : r.toLocaleString('es-ES', { maximumFractionDigits: 1 })}`;
 }
 
 function ventajas(id: PlanId): Ventaja[] {
   const l = PLANES[id].limites;
-  const antes = id === 'pro' ? PLANES.plus.limites : PLANES.gratis.limites;
   const max = PLANES[id].maxLibros;
   if (id === 'gratis') {
     return [
       { texto: 'Leer, subrayar, notas, cuaderno y vocabulario', si: true },
       { texto: `Hasta ${max ?? 0} libros en la biblioteca`, si: true },
-      { texto: 'IA con tu propia clave gratuita de Gemini', si: true },
-      { texto: 'Preguntas y traducciones con la IA de Lector', si: false },
+      { texto: 'Escuchar en voz alta y racha de lectura', si: true },
+      { texto: 'Preguntas y traducciones con la IA de Lecturia', si: false },
       { texto: 'Biblioteca sin límite', si: false },
     ];
   }
   return [
     { texto: id === 'pro' ? 'Todo lo del plan Plus' : 'Todo lo del plan Gratis', si: true },
     { texto: 'Libros sin límite', si: true },
-    { texto: `${miles(l['preguntar-rapida'])} preguntas rápidas al mes`, si: true, veces: veces(l['preguntar-rapida'], antes['preguntar-rapida']) },
-    { texto: `${miles(l['preguntar-fondo'])} preguntas a fondo al mes`, si: true, veces: veces(l['preguntar-fondo'], antes['preguntar-fondo']) },
-    { texto: `${miles(l.traducir)} traducciones con IA al mes`, si: true, veces: veces(l.traducir, antes.traducir) },
+    { texto: `${miles(l['preguntar-rapida'])} preguntas rápidas al mes`, si: true },
+    { texto: `${miles(l['preguntar-fondo'])} preguntas a fondo al mes`, si: true },
+    { texto: `${miles(l.traducir)} traducciones con IA al mes`, si: true },
   ];
 }
 
@@ -137,7 +138,6 @@ function celda(v: number | boolean | null): string {
 const FILAS: { nombre: string; valor: (id: PlanId) => number | boolean | null }[] = [
   { nombre: 'Leer, subrayar, notas y cuaderno', valor: () => true },
   { nombre: 'Vocabulario con repaso', valor: () => true },
-  { nombre: 'IA con tu propia clave de Gemini', valor: () => true },
   { nombre: 'Libros en la biblioteca', valor: (id) => PLANES[id].maxLibros },
   { nombre: 'Preguntas rápidas al mes', valor: (id) => PLANES[id].limites['preguntar-rapida'] },
   { nombre: 'Preguntas a fondo al mes', valor: (id) => PLANES[id].limites['preguntar-fondo'] },
@@ -158,7 +158,9 @@ function Precios() {
       return null;
     }
   });
-  const actual = yo?.conectado ? yo.plan : null;
+  // Con el Plus de regalo de la racha no hay suscripción: en precios cuenta como Gratis (puede pagar).
+  const actual = yo?.conectado ? (yo.regaloHasta ? 'gratis' : yo.plan) : null;
+  const pagaAlgo = actual !== null && actual !== 'gratis';
 
   const elegir = async (id: PlanId) => {
     setError(null);
@@ -167,20 +169,25 @@ function Precios() {
       guardarPlanElegido(id, periodo);
       return ir('#/entrar');
     }
-    setOcupado(id);
-    try {
-      await irAPagar(id as 'plus' | 'pro', periodo);
-    } catch (e) {
-      setError((e as Error).message);
-      setOcupado(null);
+    // Con un plan de pago, cambiar o cancelar se hace en el portal de Stripe (sin resumen).
+    if (pagaAlgo) {
+      setOcupado(id);
+      try {
+        return await irAlPortal();
+      } catch (e) {
+        setError((e as Error).message);
+        setOcupado(null);
+        return;
+      }
     }
+    ir(hashPedido(id, periodo));
   };
 
   return (
     <main className="cta-pagina">
       <header className="cta-cab">
         <h1>Elige tu plan</h1>
-        <p className="muted">Leer es gratis siempre. Pagando tienes libros sin límite y la IA de Lector sin poner ninguna clave.</p>
+        <p className="muted">Leer es gratis. Con Plus o Pro tienes libros sin límite y la IA lista para usar, sin configurar nada.</p>
         <div className="cta-periodo" role="radiogroup" aria-label="Forma de pago">
           <button role="radio" aria-checked={periodo === 'anual'} className={periodo === 'anual' ? 'is-on' : ''} onClick={() => setPeriodo('anual')}>
             Anual <span className="cta-ahorro">−30 %</span>
@@ -223,11 +230,6 @@ function Precios() {
                 {ventajas(id).map((v) => (
                   <li key={v.texto} className={v.si ? undefined : 'is-no'}>
                     {v.texto}
-                    {v.veces && (
-                      <span className="cta-veces" title={`${v.veces.slice(1)} veces más que el plan ${id === 'pro' ? 'Plus' : 'Gratis'}`}>
-                        {v.veces}
-                      </span>
-                    )}
                   </li>
                 ))}
               </ul>
@@ -242,6 +244,8 @@ function Precios() {
           );
         })}
       </div>
+
+      <FuncionesLector />
 
       <section className="cta-compara" aria-labelledby="compara-titulo">
         <h2 id="compara-titulo">Compara los planes</h2>
@@ -292,7 +296,7 @@ function Precios() {
         </details>
         <details>
           <summary>¿Qué pasa si se me acaban las preguntas?</summary>
-          <p>Te lo decimos en el propio asistente. Puedes esperar a que se renueve el cupo, cambiar de plan o usar el modo Gratis con tu propia clave de Gemini.</p>
+          <p>Te lo decimos en el propio asistente. Puedes esperar a que se renueve el cupo o pasar a un plan con más preguntas.</p>
         </details>
         <details>
           <summary>¿Subís mis PDF a algún sitio?</summary>
@@ -312,10 +316,175 @@ function Precios() {
   );
 }
 
+/** Qué se puede hacer con Lecturia, con una pequeña demostración en cada tarjeta (se anima al pasar el ratón). */
+function FuncionesLector() {
+  return (
+    <section className="cta-funciones" aria-labelledby="funciones-titulo">
+      <h2 id="funciones-titulo">Qué puedes hacer</h2>
+      <p className="muted cta-centro">Todo esto funciona en el plan Gratis. Lo marcado con «IA» necesita Plus o Pro.</p>
+      <ul className="cta-funciones-rejilla">
+        <li>
+          <p className="demo demo-subraya" aria-hidden="true">
+            <span>
+              Los tipos de interés son <mark className="hl--amarillo">el precio del tiempo</mark> y <mark className="hl--menta">mueven todo lo demás</mark>.
+            </span>
+          </p>
+          <h3>Subraya en cuatro colores</h3>
+          <p>Arrastra sobre el texto y elige color. Un clic encima lo cambia o lo quita, y la goma borra varios de una pasada.</p>
+        </li>
+        <li>
+          <p className="demo demo-nota" aria-hidden="true">
+            <span className="demo-postit">¡Repasar para el examen!</span>
+          </p>
+          <h3>Notas adhesivas</h3>
+          <p>Pega una nota en cualquier punto de la página, como en papel. Se mueve, se edita y no toca el PDF original.</p>
+        </li>
+        <li>
+          <p className="demo demo-traduce" aria-hidden="true">
+            <span className="demo-palabra">mortgage</span>
+            <span className="demo-flecha">→</span>
+            <span className="demo-tradu">hipoteca</span>
+          </p>
+          <h3>
+            Traduce con doble clic <span className="cta-ia">IA</span>
+          </h3>
+          <p>Te dice qué significa la palabra en esa frase, no la definición del diccionario, y avisa de los falsos amigos.</p>
+        </li>
+        <li>
+          <p className="demo demo-pregunta" aria-hidden="true">
+            <span className="demo-burbuja">¿Qué quiere decir el autor aquí?</span>
+          </p>
+          <h3>
+            Pregunta por lo que lees <span className="cta-ia">IA</span>
+          </h3>
+          <p>Sobre una frase, la página, el capítulo o el libro entero. Sirve para resumir, aclarar un concepto o ponerte a prueba.</p>
+        </li>
+        <li>
+          <p className="demo demo-tarjeta" aria-hidden="true">
+            <span className="demo-cara">trade-off</span>
+            <span className="demo-cara is-detras">compensación</span>
+          </p>
+          <h3>Tu vocabulario, con repaso</h3>
+          <p>Guarda las palabras nuevas con la frase del libro y repásalas con tarjetas cuando toca: hoy, mañana, en 3, 7 y 21 días.</p>
+        </li>
+        <li>
+          <p className="demo demo-cuaderno" aria-hidden="true">
+            <span>p. 12 · «Diversificar no es gratis»</span>
+            <span>Idea: comparar con el capítulo 3</span>
+          </p>
+          <h3>Un cuaderno por libro</h3>
+          <p>Escribe a tu manera y trae citas con su página. Te lo llevas todo en un archivo de texto cuando quieras.</p>
+        </li>
+      </ul>
+      <p className="muted cta-centro cta-funciones-nota">Pensado para leer en el ordenador. En el móvil puedes ver tu cuenta, pero no leer con comodidad.</p>
+    </section>
+  );
+}
+
+/** Resumen antes de pagar: lo que pide el art. 97.1 TRLGDCU, la casilla de empezar ya (art. 98.8)
+ * y el botón «Pedido con obligación de pago» (art. 98.2). Después se paga en Stripe. */
+function Pedido({ plan, periodo }: { plan: 'plus' | 'pro'; periodo: 'mes' | 'anual' }) {
+  const [yo] = useYo();
+  const [inicioYa, setInicioYa] = useState(false);
+  const [ocupado, setOcupado] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const p = PLANES[plan];
+  const total = euros(precioCent(plan, periodo));
+  const cada = periodo === 'anual' ? 'año' : 'mes';
+
+  useEffect(() => {
+    if (yo && !yo.conectado) {
+      guardarPlanElegido(plan, periodo);
+      ir('#/entrar');
+    } else if (yo?.conectado && yo.plan !== 'gratis' && !yo.regaloHasta) ir('#/cuenta');
+  }, [yo, plan, periodo]);
+
+  const pagar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inicioYa) {
+      setError('Marca la casilla para seguir. Sin ella no podemos activar el plan hoy.');
+      return;
+    }
+    setError(null);
+    setOcupado(true);
+    try {
+      await irAPagar(plan, periodo, INICIO_YA.version);
+    } catch (err) {
+      setError((err as Error).message);
+      setOcupado(false);
+    }
+  };
+
+  if (!yo?.conectado) return <main className="cta-pagina" aria-busy="true" />;
+
+  return (
+    <main className="cta-pagina cta-estrecha">
+      <a className="link-btn" href="#/precios">
+        ← Cambiar de plan
+      </a>
+      <h1>Resumen del pedido</h1>
+      <form className="cta-caja cta-pedido" onSubmit={pagar} noValidate>
+        <div className="cta-pedido-total">
+          <div>
+            <p className="cta-plan-nom">Plan {p.nombre}</p>
+            <p className="muted">Pago {periodo === 'anual' ? 'anual' : 'mensual'} · {yo.email}</p>
+          </div>
+          <p className="cta-pedido-precio">
+            {total}
+            <small> /{cada}</small>
+          </p>
+        </div>
+        <ul className="cta-pedido-lista">
+          <li>
+            <strong>Incluye:</strong> libros sin límite, {miles(p.limites['preguntar-rapida'])} preguntas rápidas, {miles(p.limites['preguntar-fondo'])} a fondo y {miles(p.limites.traducir)} traducciones con IA
+            cada mes.
+          </li>
+          <li>
+            <strong>Precio total:</strong> {total} cada {cada}, IVA incluido. Se paga con tarjeta en la página segura de Stripe.
+          </li>
+          <li>
+            <strong>Renovación automática:</strong> se renueva cada {cada} por el mismo precio hasta que la canceles. Puedes cancelar cuando quieras en «Mi cuenta» y mantienes el plan
+            hasta el final del periodo pagado.
+          </li>
+          <li>
+            <strong>Desistimiento:</strong> tienes 14 días naturales para desistir sin dar explicaciones, con el <a href="/desistimiento.html">formulario</a> o por correo.
+          </li>
+          <li>
+            <strong>Funciona en:</strong> un ordenador con un navegador actualizado (Chrome, Edge, Firefox o Safari). En el móvil se ven la cuenta y los precios, pero el lector está
+            pensado para pantalla grande.
+          </li>
+          <li>
+            <strong>Garantía:</strong> el servicio debe funcionar como se describe durante todo el periodo pagado; si no, tienes derecho a que se arregle o, si no se arregla, a una rebaja
+            o a la devolución (garantía legal de conformidad).
+          </li>
+        </ul>
+        <label className="cta-check">
+          <input type="checkbox" checked={inicioYa} onChange={(e) => setInicioYa(e.target.checked)} aria-describedby={error ? 'cta-pedido-err' : undefined} />
+          <span>{INICIO_YA.texto}</span>
+        </label>
+        {error && (
+          <p id="cta-pedido-err" className="cta-error" role="alert">
+            {error}
+          </p>
+        )}
+        <button className="btn btn-ink cta-ancho" type="submit" disabled={ocupado}>
+          {ocupado ? 'Abriendo el pago…' : 'Pedido con obligación de pago'}
+        </button>
+        <p className="muted cta-peq">
+          Al pulsar aceptas las <a href="/condiciones.html">condiciones</a>. Te llevamos a Stripe para poner la tarjeta; el cobro se hace al confirmar allí. Datos del titular en el{' '}
+          <a href="/aviso-legal.html">aviso legal</a>.
+        </p>
+      </form>
+      <PieLegal />
+    </main>
+  );
+}
+
 function PieLegal() {
   return (
     <footer className="cta-pie muted">
-      <a href="/condiciones.html">Condiciones</a> · <a href="/privacidad.html">Privacidad</a> · Pagos seguros con Stripe · <a href="mailto:albert@kalculia.com">albert@kalculia.com</a>
+      <a href="/aviso-legal.html">Aviso legal</a> · <a href="/condiciones.html">Condiciones</a> · <a href="/desistimiento.html">Desistimiento</a> · <a href="/privacidad.html">Privacidad</a> · Pagos
+      seguros con Stripe · <a href="mailto:albert@kalculia.com">albert@kalculia.com</a>
     </footer>
   );
 }
@@ -332,21 +501,9 @@ function Entrar({ token }: { token: string | null }) {
     hecho.current = true;
     confirmarEnlace(token)
       .then(async () => {
-        // ¿Había elegido un plan antes de entrar? Se sigue con el pago.
+        // ¿Había elegido un plan antes de entrar? Se sigue con el resumen del pedido.
         const elegido = tomarPlanElegido();
-        if (elegido) {
-          try {
-            return await irAPagar(elegido.plan, elegido.periodo);
-          } catch (e) {
-            try {
-              sessionStorage.setItem(AVISO_PAGO, (e as Error).message);
-            } catch {
-              /* sin almacenamiento */
-            }
-            return ir('#/precios');
-          }
-        }
-        ir(vueltaPendiente() ?? '#/cuenta');
+        ir(elegido ? hashPedido(elegido.plan, elegido.periodo) : (vueltaPendiente() ?? '#/cuenta'));
       })
       .catch((e: Error) => {
         setError(e.message);
@@ -506,12 +663,14 @@ function MiCuenta({ pagoOk }: { pagoOk: boolean }) {
           <div>
             <p className="cta-plan-nom">{yo.planNombre}</p>
             <p className="muted">
-              {yo.plan === 'gratis'
-                ? 'La IA de Lector viene con Plus y Pro. Con el plan Gratis puedes usar tu propia clave de Gemini.'
-                : `Los cupos se renuevan el ${fechaLarga(yo.renuevaEl)}`}
+              {yo.regaloHasta
+                ? `Premio por tu racha de lectura: Plus gratis hasta el ${fechaLarga(yo.regaloHasta)}. Luego vuelves al plan Gratis sin pagar nada.`
+                : yo.plan === 'gratis'
+                  ? 'La IA de Lecturia viene con Plus y Pro.'
+                  : `Los cupos se renuevan el ${fechaLarga(yo.renuevaEl)}`}
             </p>
           </div>
-          {yo.plan === 'gratis' ? (
+          {yo.plan === 'gratis' || yo.regaloHasta ? (
             <a className="btn btn-ink" href="#/precios">
               Mejorar plan
             </a>
@@ -568,8 +727,20 @@ export function PaginaCuenta({ ruta }: { ruta: RutaCuenta }) {
     <div className="cta">
       <BarraCuenta />
       {ruta.vista === 'precios' && <Precios />}
+      {ruta.vista === 'pedido' && <Pedido key={ruta.plan + ruta.periodo} plan={ruta.plan} periodo={ruta.periodo} />}
       {ruta.vista === 'entrar' && <Entrar key={ruta.token ?? 'form'} token={ruta.token} />}
       {ruta.vista === 'cuenta' && <MiCuenta pagoOk={ruta.pagoOk} />}
     </div>
+  );
+}
+
+/** Logo de Lecturia: el nombre en minúsculas y cursiva, con el punto de la «i» marcado en amarillo fosforito. */
+export function Marca() {
+  return (
+    <span className="marca" aria-label="Lecturia">
+      <span aria-hidden="true">
+        lectur<span className="marca-i">ı</span>a
+      </span>
+    </span>
   );
 }

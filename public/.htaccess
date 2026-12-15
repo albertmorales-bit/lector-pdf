@@ -1,4 +1,4 @@
-# Lector (versión web, lector.kalculia.com). Solo para esta carpeta.
+# Lecturia (versión web, lector.kalculia.com). Solo para esta carpeta.
 
 # Que no aparezca en buscadores (no tiene nada que ver con Kalculia).
 <IfModule mod_headers.c>

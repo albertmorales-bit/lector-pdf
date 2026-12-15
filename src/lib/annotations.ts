@@ -197,3 +197,17 @@ export function toMarkdown(title: string, notebook: string | NotebookSection[], 
   if (items.length) parts.push('## Subrayados y notas en el libro', '', ...items.map((i) => i.line), '');
   return parts.join('\n');
 }
+
+/**
+ * Desde el 15-12-2026 hay un solo cuaderno por libro. Lo que hubiera en los antiguos cuadernos
+ * de capítulo se añade al final del general, en el orden del libro y con su título, para no perder nada.
+ */
+export function unirCuadernos(general: string, capitulos: { title?: unknown; from?: unknown; content?: unknown }[]): string {
+  const conTexto = capitulos
+    .filter((c) => typeof c.content === 'string' && c.content.trim())
+    .map((c) => ({ title: String(c.title ?? '').trim() || 'Sin título', from: Number.isFinite(c.from) ? (c.from as number) : 0, content: (c.content as string).trim() }))
+    .sort((a, b) => a.from - b.from);
+  if (!conTexto.length) return general;
+  const bloques = conTexto.map((c) => `## ${c.title} (desde la p. ${c.from + 1})\n\n${c.content}`);
+  return [general.trim(), ...bloques].filter(Boolean).join('\n\n') + '\n\n';
+}

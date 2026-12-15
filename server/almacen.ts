@@ -4,6 +4,10 @@
 // Nunca se guardan los enlaces ni las sesiones tal cual: solo su huella SHA-256.
 
 import type { Accion, Suscripcion, UsoDelPeriodo } from './planes.ts';
+import { VACIA, sanear, type Racha } from './racha.ts';
+
+/** Racha de lectura de la cuenta y hasta cuándo dura el premio (null si no hay). */
+export type RachaCuenta = Racha & { premioHasta: string | null };
 
 export interface Usuario {
   id: string;
@@ -45,6 +49,17 @@ export interface Almacen {
   sumarCoste(usuarioId: string, periodoInicio: Date, costeUSD: number, ahora: Date): Promise<void>;
   /** Gasto en IA de todo el servicio en el mes natural (UTC) de «ahora». */
   gastoGlobal(ahora: Date): Promise<number>;
+
+  /** Racha de lectura de la cuenta (vacía si nunca ha leído con la sesión iniciada). */
+  racha(usuarioId: string): Promise<RachaCuenta>;
+  guardarRacha(usuarioId: string, r: RachaCuenta, ahora: Date): Promise<void>;
+}
+
+/** Racha limpia de datos raros (también la fecha del premio). */
+export function rachaSegura(x: unknown): RachaCuenta {
+  const p = (x as { premioHasta?: unknown } | null)?.premioHasta;
+  const fin = typeof p === 'string' ? Date.parse(p) : NaN;
+  return { ...sanear(x), premioHasta: Number.isFinite(fin) ? new Date(fin).toISOString() : null };
 }
 
 /** Clave del mes natural en UTC (AAAA-MM). */
@@ -63,6 +78,7 @@ export class AlmacenMemoria implements Almacen {
   private clientes = new Map<string, string>();
   private usos = new Map<string, UsoDelPeriodo>();
   private global = new Map<string, number>();
+  private rachas = new Map<string, RachaCuenta>();
   private claveUso = (u: string, p: Date) => `${u}|${p.toISOString()}`;
   private usoDe(u: string, p: Date): UsoDelPeriodo {
     const k = this.claveUso(u, p);
@@ -156,5 +172,11 @@ export class AlmacenMemoria implements Almacen {
   }
   async gastoGlobal(ahora: Date) {
     return this.global.get(mesUTC(ahora)) ?? 0;
+  }
+  async racha(usuarioId: string) {
+    return rachaSegura(this.rachas.get(usuarioId) ?? { ...VACIA, premioHasta: null });
+  }
+  async guardarRacha(usuarioId: string, r: RachaCuenta, _ahora?: Date) {
+    this.rachas.set(usuarioId, rachaSegura(r));
   }
 }

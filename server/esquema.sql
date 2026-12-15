@@ -1,4 +1,4 @@
--- Base de datos del Lector (MySQL de Hostinger): cuentas, enlaces de entrada, sesiones,
+-- Base de datos de Lecturia (MySQL de Hostinger): cuentas, enlaces de entrada, sesiones,
 -- suscripciones de Stripe y uso de la IA de pago. Solo CREATE TABLE IF NOT EXISTS: se puede
 -- ejecutar en cada arranque sin tocar los datos.
 -- Enlaces y sesiones se guardan como huella SHA-256 (64 caracteres hex), nunca tal cual.
@@ -67,6 +67,18 @@ CREATE TABLE IF NOT EXISTS uso_coste (
 CREATE TABLE IF NOT EXISTS gasto_mes (
   mes CHAR(7) NOT NULL PRIMARY KEY,
   coste_usd DECIMAL(12,6) NOT NULL DEFAULT 0
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Racha de lectura de cada cuenta (solo el último día leído y los contadores, no el historial)
+-- y hasta cuándo dura el premio de una semana de Plus.
+CREATE TABLE IF NOT EXISTS rachas (
+  usuario_id BIGINT UNSIGNED NOT NULL PRIMARY KEY,
+  ultimo CHAR(10) NULL,
+  dias INT UNSIGNED NOT NULL DEFAULT 0,
+  mejor INT UNSIGNED NOT NULL DEFAULT 0,
+  premio_hasta DATETIME NULL,
+  actualizado DATETIME NOT NULL,
+  CONSTRAINT fk_rachas_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 -- Consumir un enlace (una sola vez), en una transacción:

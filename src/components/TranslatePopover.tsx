@@ -100,7 +100,7 @@ export function TranslatePopover({ x, top, bottom, text, context, page, domain, 
         <div className="tr-pop-body">
           <p className="tr-pop-msg">
             {WEB_MODE
-              ? 'No hay traductor disponible. Pega tu clave gratuita de Gemini en el panel Traducir, o pásate a Plus o Pro (incluyen traducciones con IA).'
+              ? 'Este navegador no trae traductor integrado. Con Plus o Pro tienes traducciones con IA.'
               : 'No hay traductor disponible. Añade tu clave gratuita de Gemini en lector-pdf/.env (lo explica el panel Traducir).'}
           </p>
           <button className="link-btn" onClick={onOpenPanel}>
