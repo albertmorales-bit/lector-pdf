@@ -3,7 +3,7 @@ import { AlmacenMemoria } from '../server/almacen';
 import { crearApiIa, ErrorIA, type ClienteIA, type UsoTokens } from '../server/ia';
 import { configStripeDesdeEntorno, crearApiPagos, firmarComoStripe, firmaValida, formulario, leerSuscripcion, textoConfirmacion, type ConfigStripe } from '../server/pagos';
 import { CorreoConsola } from '../server/cuentas';
-import { INICIO_YA } from '../server/planes';
+import { INICIO_YA, VENTAS_ABIERTAS } from '../server/planes';
 import type { Usuario } from '../server/almacen';
 
 const ORIGEN = 'https://lector.ejemplo.test';
@@ -202,12 +202,12 @@ const subStripe = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-async function montarPagos(sub = subStripe(), opts: { stripe?: ConfigStripe | null; correo?: CorreoConsola } = {}) {
+async function montarPagos(sub = subStripe(), opts: { stripe?: ConfigStripe | null; correo?: CorreoConsola; ventasAbiertas?: boolean } = {}) {
   const almacen = new AlmacenMemoria();
   const ahora = new Date('2026-12-15T10:00:00Z');
   const ana: Usuario = await almacen.crearUsuario('ana@ejemplo.com', ahora);
   const sf = stripeFalso(sub);
-  const api = crearApiPagos({ almacen, usuarioDe: async () => ana, origen: ORIGEN, stripe: opts.stripe === undefined ? ST : opts.stripe, fetch: sf.f, ahora: () => ahora, correo: opts.correo });
+  const api = crearApiPagos({ almacen, usuarioDe: async () => ana, origen: ORIGEN, stripe: opts.stripe === undefined ? ST : opts.stripe, fetch: sf.f, ahora: () => ahora, correo: opts.correo, ventasAbiertas: opts.ventasAbiertas ?? true });
   const post = (ruta: string, body: unknown) =>
     api.atender(new Request(ORIGEN + ruta, { method: 'POST', headers: { 'content-type': 'application/json', origin: ORIGEN }, body: JSON.stringify(body) })) as Promise<Response>;
   const aviso = (ev: unknown, firma?: string) => {
@@ -363,5 +363,28 @@ describe('pagos con Stripe', () => {
     const j = await (await m.post('/api/pago/suscribirse', { plan: 'pro', periodo: 'mes', inicioYa: INICIO_YA.version })).json();
     expect(j.portal).toBe(true);
     expect(j.url).toContain('billing.stripe.com');
+  });
+
+  it('venta cerrada: no se puede contratar ni se habla con Stripe, pero el portal sigue funcionando', async () => {
+    const m = await montarPagos(subStripe(), { ventasAbiertas: false });
+    const r = await m.post('/api/pago/suscribirse', { plan: 'plus', periodo: 'anual', inicioYa: INICIO_YA.version });
+    expect(r.status).toBe(503);
+    const j = await r.json();
+    expect(j.motivo).toBe('ventas-cerradas');
+    expect(j.error).toContain('muy pronto');
+    expect(m.sf.llamadas).toHaveLength(0);
+    // Desde otra web, ni siquiera ese mensaje.
+    const fuera = (await m.api.atender(
+      new Request(ORIGEN + '/api/pago/suscribirse', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'https://otra.web' }, body: '{}' }),
+    )) as Response;
+    expect(fuera.status).toBe(403);
+    // Quien ya pagaba puede seguir gestionando su plan.
+    await m.aviso({ type: 'checkout.session.completed', data: { object: { mode: 'subscription', subscription: 'sub_1' } } });
+    const portal = await (await m.post('/api/pago/portal', {})).json();
+    expect(portal.url).toContain('billing.stripe.com');
+  });
+
+  it('el interruptor del código está cerrado hasta tener el 036 y Stripe en real', () => {
+    expect(VENTAS_ABIERTAS).toBe(false);
   });
 });

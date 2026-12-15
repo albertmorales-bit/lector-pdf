@@ -39,6 +39,12 @@ export interface Plan {
   maxLibros: number | null;
 }
 
+/** ¿Se pueden contratar Plus y Pro? Cerrado desde el 15-12-2026 hasta que Albert tenga el alta en
+ * Hacienda (036) y Stripe en modo real. Para abrir la venta basta con ponerlo a true: la página de
+ * precios vuelve a mostrar los botones y el servidor vuelve a aceptar /api/pago/suscribirse.
+ * Quien ya tenga un plan de pago sigue pudiendo gestionarlo (portal y webhook no dependen de esto). */
+export const VENTAS_ABIERTAS = false;
+
 export const PLANES: Record<PlanId, Plan> = {
   gratis: {
     id: 'gratis',

@@ -2,7 +2,7 @@
 // correo #/entrar?t=…) y Mi cuenta (#/cuenta; tras pagar, #/cuenta?pago=ok). También la barra
 // superior con «Precios» y «Entrar / Mi cuenta» que se ve en la biblioteca.
 import { useEffect, useRef, useState } from 'react';
-import { INICIO_YA, ORDEN_PLANES, PLANES, precioCent, type PlanId } from '../../server/planes';
+import { INICIO_YA, ORDEN_PLANES, PLANES, precioCent, VENTAS_ABIERTAS, type PlanId } from '../../server/planes';
 import {
   confirmarEnlace,
   euros,
@@ -198,6 +198,11 @@ function Precios() {
         </div>
       </header>
 
+      {!VENTAS_ABIERTAS && !pagaAlgo && (
+        <p className="notice cta-centro" role="status">
+          Los planes Plus y Pro abrirán muy pronto. Mientras tanto, todo lo del plan Gratis funciona.
+        </p>
+      )}
       {error && (
         <p className="notice cta-centro" role="alert">
           {error}
@@ -210,6 +215,8 @@ function Precios() {
           const anual = periodo === 'anual' && p.precioAnualCent;
           const alMes = id === 'gratis' ? 0 : anual ? Math.round(p.precioAnualCent! / 12) : (p.precioMesCent ?? 0);
           const esActual = actual === id;
+          // Venta cerrada: los planes de pago se ven, pero no se pueden contratar (sí gestionar si ya se tienen).
+          const cerrado = !VENTAS_ABIERTAS && id !== 'gratis' && !pagaAlgo;
           return (
             <article key={id} className={`cta-plan is-${id}`}>
               <div className="cta-plan-arriba">
@@ -236,9 +243,9 @@ function Precios() {
               <button
                 className={'btn' + (id === 'gratis' ? '' : ' btn-ink') + ' cta-plan-btn'}
                 onClick={() => void elegir(id)}
-                disabled={ocupado !== null || (esActual && id === 'gratis')}
+                disabled={ocupado !== null || (esActual && id === 'gratis') || cerrado}
               >
-                {ocupado === id ? 'Abriendo el pago…' : esActual ? (id === 'gratis' ? 'Tu plan actual' : 'Cambiar o cancelar') : id === 'gratis' ? 'Empezar gratis' : `Elegir ${p.nombre}`}
+                {cerrado ? 'Muy pronto' : ocupado === id ? 'Abriendo el pago…' : esActual ? (id === 'gratis' ? 'Tu plan actual' : 'Cambiar o cancelar') : id === 'gratis' ? 'Empezar gratis' : `Elegir ${p.nombre}`}
               </button>
             </article>
           );
@@ -393,7 +400,8 @@ function Pedido({ plan, periodo }: { plan: 'plus' | 'pro'; periodo: 'mes' | 'anu
   const cada = periodo === 'anual' ? 'año' : 'mes';
 
   useEffect(() => {
-    if (yo && !yo.conectado) {
+    if (!VENTAS_ABIERTAS) ir('#/precios');
+    else if (yo && !yo.conectado) {
       guardarPlanElegido(plan, periodo);
       ir('#/entrar');
     } else if (yo?.conectado && yo.plan !== 'gratis' && !yo.regaloHasta) ir('#/cuenta');

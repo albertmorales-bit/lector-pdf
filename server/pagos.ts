@@ -17,7 +17,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Almacen, Usuario } from './almacen.ts';
-import { INICIO_YA, PLANES, planEfectivo, precioCent, type EstadoStripe, type PlanId } from './planes.ts';
+import { INICIO_YA, PLANES, planEfectivo, precioCent, VENTAS_ABIERTAS, type EstadoStripe, type PlanId } from './planes.ts';
 
 export type Periodicidad = 'mes' | 'anual';
 
@@ -143,6 +143,8 @@ export interface ConfigPagos {
   ahora?: () => Date;
   /** Correo de confirmación tras el primer pago (soporte duradero, art. 98.7 TRLGDCU). Sin él no se manda. */
   correo?: { enviarConfirmacion(email: string, c: { asunto: string; texto: string }): Promise<void> };
+  /** ¿Se aceptan contrataciones nuevas? Por defecto, VENTAS_ABIERTAS de planes.ts (las pruebas lo fijan). */
+  ventasAbiertas?: boolean;
 }
 
 /** Correo de confirmación de la compra: resumen de condiciones y cómo desistir. */
@@ -201,6 +203,10 @@ export function crearApiPagos(cfg: ConfigPagos) {
   }
 
   async function suscribirse(req: Request): Promise<Response> {
+    if (!(cfg.ventasAbiertas ?? VENTAS_ABIERTAS)) {
+      if (req.headers.get('origin') !== cfg.origen) return json(403, { error: 'Petición no permitida.' });
+      return json(503, { error: 'Los planes Plus y Pro abrirán muy pronto. Mientras tanto, todo lo del plan Gratis funciona.', motivo: 'ventas-cerradas' });
+    }
     const p = await previo(req);
     if (p instanceof Response) return p;
     const { u, st } = p;
