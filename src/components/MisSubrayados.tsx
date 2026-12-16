@@ -48,7 +48,9 @@ export function MisSubrayados({ books, onAbrir }: Props) {
 
   return (
     <section className="lib-subrayados" aria-label="Mis subrayados">
-      <h2>Mis subrayados</h2>
+      <h2>
+        <span aria-hidden="true">🖍️ </span>Mis subrayados
+      </h2>
       <div className="subr-filtros">
         <input
           type="search"

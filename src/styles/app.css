@@ -363,6 +363,20 @@ code {
   transform: scale(0.99);
 }
 
+/* El libro del recuadro de abrir: da un saltito al pasar el ratón. */
+.drop-emoji {
+  display: inline-block;
+  font-size: 30px;
+  line-height: 1;
+  transition: transform 0.25s cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .drop-zone:hover:not(:disabled) .drop-emoji {
+    transform: translateY(-4px) rotate(-8deg) scale(1.1);
+  }
+}
+
 .drop-zone:disabled {
   cursor: progress;
 }
@@ -499,23 +513,80 @@ code {
   color: var(--ink-2);
 }
 
-.racha-llama {
-  width: 22px;
-  height: 28px;
-  margin-bottom: 4px;
-  border-radius: 50% 50% 45% 45% / 60% 60% 40% 40%;
-  background: var(--line-strong);
+.lib-racha.is-on {
+  background: linear-gradient(135deg, #fff4d6 0%, var(--surface) 55%);
 }
 
-.racha-llama.is-on {
-  background: var(--c-mandarina);
-  box-shadow: inset 0 -8px 0 var(--c-amarillo);
-  animation: racha-late 1.6s ease-in-out infinite;
+/* El fuego: apagado (gris) si hoy aún no has leído; vivo y con brillo si ya has leído. */
+.racha-fuego {
+  position: relative;
+  display: inline-block;
+  margin-bottom: 6px;
+  font-size: 38px;
+  line-height: 1;
+  filter: grayscale(1);
+  opacity: 0.4;
+  transform-origin: 50% 90%;
 }
 
-@keyframes racha-late {
-  50% {
-    transform: scale(1.08) rotate(-3deg);
+.racha-fuego.is-on {
+  filter: drop-shadow(0 4px 10px rgba(255, 122, 0, 0.55));
+  opacity: 1;
+  animation: racha-fuego 1.4s ease-in-out infinite;
+}
+
+@keyframes racha-fuego {
+  0%,
+  100% {
+    transform: scale(1) rotate(-2deg);
+  }
+  30% {
+    transform: scale(1.08, 1.14) rotate(2deg);
+  }
+  60% {
+    transform: scale(0.97, 1.03) rotate(-3deg);
+  }
+}
+
+/* Chispas: salen una vez al día, la primera vez que ves la racha después de leer. */
+.racha-chispas span {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  font-size: 14px;
+  opacity: 0;
+  pointer-events: none;
+  animation: racha-chispa 0.9s cubic-bezier(0.23, 1, 0.32, 1) calc(0.3s + var(--i) * 50ms) both;
+}
+
+@keyframes racha-chispa {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 0) scale(0.6);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + (var(--i) - 2.5) * 22px), calc(-40px - var(--i) * 4px)) scale(1);
+  }
+}
+
+.racha-metas li.is-ok {
+  animation: racha-meta 0.35s cubic-bezier(0.23, 1, 0.32, 1) both;
+}
+
+.racha-metas li:nth-child(2) { animation-delay: 60ms; }
+.racha-metas li:nth-child(3) { animation-delay: 120ms; }
+.racha-metas li:nth-child(4) { animation-delay: 180ms; }
+.racha-metas li:nth-child(5) { animation-delay: 240ms; }
+.racha-metas li:nth-child(6) { animation-delay: 300ms; }
+
+@keyframes racha-meta {
+  from {
+    opacity: 0;
+    transform: scale(0.9);
   }
 }
 
@@ -660,8 +731,12 @@ code {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .racha-llama.is-on {
+  .racha-fuego.is-on,
+  .racha-metas li.is-ok {
     animation: none;
+  }
+  .racha-chispas {
+    display: none;
   }
 }
 

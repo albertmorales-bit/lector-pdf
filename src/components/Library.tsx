@@ -1,5 +1,5 @@
 // Biblioteca: abrir un PDF nuevo y volver a los libros recientes.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { deleteBook, exportAll, importAll, listBooks, updateBook, type BookRecord } from '../lib/db';
 import { parseBackup } from '../lib/backup';
 import { Icon } from './Icon';
@@ -151,7 +151,7 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
       </header>
 
       <button className="drop-zone" onClick={() => input.current?.click()} disabled={!!busy}>
-        <Icon name="open" size={22} />
+        <span className="drop-emoji" aria-hidden="true">📖</span>
         <span className="drop-title">{busy ?? 'Abrir un PDF'}</span>
         <span className="muted">o arrástralo a cualquier parte de la ventana</span>
       </button>
@@ -191,7 +191,9 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
 
       {books && books.length > 0 && (
         <section className="lib-list" aria-label="Libros recientes">
-          <h2>Recientes</h2>
+          <h2>
+            <span aria-hidden="true">📚 </span>Recientes
+          </h2>
           {maxLibros !== null && (
             <p className={'muted lib-cupo' + (books.length >= maxLibros ? ' is-lleno' : '')}>
               {books.length > maxLibros ? `Tienes ${books.length} libros; en el plan Gratis caben ${maxLibros}` : `${books.length} de ${maxLibros} libros del plan Gratis`} · <a href="#/precios">Libros sin límite con Plus</a>
@@ -238,7 +240,9 @@ export function Library({ busy, error, onFiles, onOpen }: Props) {
       )}
 
       <section className="lib-backup" aria-label="Copia de seguridad">
-        <h2>Copia de seguridad</h2>
+        <h2>
+          <span aria-hidden="true">💾 </span>Copia de seguridad
+        </h2>
         <p className="muted">
           Todo se guarda en este navegador, así que si borras sus datos lo pierdes. Descarga una copia de vez en cuando y guárdala donde quieras.
         </p>
@@ -309,11 +313,34 @@ function TarjetaRacha() {
   const leidoHoy = r.ultimo === hoy;
   const meta = siguienteHito(dias);
   const falta = meta === null ? 0 : meta - dias;
+  const visto = useCuentaHacia(dias);
+  // Las chispas salen una sola vez al día: la primera vez que ves la racha después de leer.
+  const [chispas] = useState(() => {
+    if (!leidoHoy || dias === 0) return false;
+    try {
+      if (localStorage.getItem('lector-pdf:racha-celebrada') === hoy) return false;
+      localStorage.setItem('lector-pdf:racha-celebrada', hoy);
+    } catch {
+      /* sin almacenamiento: se celebra igual */
+    }
+    return true;
+  });
   return (
-    <section className="lib-racha" aria-label="Racha de lectura">
+    <section className={'lib-racha' + (leidoHoy ? ' is-on' : '')} aria-label="Racha de lectura">
       <div className="racha-num">
-        <span className={'racha-llama' + (leidoHoy ? ' is-on' : '')} aria-hidden="true" />
-        <strong>{dias}</strong>
+        <span className={'racha-fuego' + (leidoHoy ? ' is-on' : '')} aria-hidden="true">
+          🔥
+          {chispas && (
+            <span className="racha-chispas">
+              {['✨', '⭐', '✨', '💫', '✨', '⭐'].map((c, i) => (
+                <span key={i} style={{ '--i': i } as CSSProperties}>
+                  {c}
+                </span>
+              ))}
+            </span>
+          )}
+        </span>
+        <strong>{visto}</strong>
         <span>{dias === 1 ? 'día seguido' : 'días seguidos'}</span>
       </div>
       <div className="racha-texto">
@@ -332,6 +359,7 @@ function TarjetaRacha() {
         <ol className="racha-metas" aria-label="Metas de la racha">
           {HITOS.map((h) => (
             <li key={h} className={Math.max(dias, r.mejor) >= h ? 'is-ok' : ''} title={Math.max(dias, r.mejor) >= h ? `Conseguida: ${h} días` : `Meta: ${h} días`}>
+              {Math.max(dias, r.mejor) >= h && <span aria-hidden="true">🏅 </span>}
               {h}
             </li>
           ))}
@@ -339,6 +367,29 @@ function TarjetaRacha() {
       </div>
     </section>
   );
+}
+
+/** Sube el número de 0 a `fin` en medio segundo (de golpe si se prefiere sin movimiento). */
+function useCuentaHacia(fin: number) {
+  const objetivo = Number.isFinite(fin) && fin > 0 ? Math.floor(fin) : 0;
+  const sinMovimiento = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const [valor, setValor] = useState(sinMovimiento ? objetivo : 0);
+  useEffect(() => {
+    if (sinMovimiento || objetivo === 0) {
+      setValor(objetivo);
+      return;
+    }
+    const inicio = performance.now();
+    let id = 0;
+    const paso = (t: number) => {
+      const p = Math.min(1, (t - inicio) / 600);
+      setValor(Math.round(objetivo * (1 - Math.pow(1 - p, 3))));
+      if (p < 1) id = requestAnimationFrame(paso);
+    };
+    id = requestAnimationFrame(paso);
+    return () => cancelAnimationFrame(id);
+  }, [objetivo, sinMovimiento]);
+  return valor;
 }
 
 /** Línea del premio: una semana de Plus cada 30 días seguidos (solo en el plan Gratis y con cuenta). */
